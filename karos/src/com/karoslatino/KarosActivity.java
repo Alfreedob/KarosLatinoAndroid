@@ -47,7 +47,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     private TextView tStatus;
     private ProgressBar pBarra;
     private EditText eLogin, eSenha;
-    private CheckBox cLembrar;
+    private CheckBox cLembrar, cLeves;
     private Button bJogar;
     private View painelLogin;
     private Spinner sIdioma;
@@ -70,6 +70,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         eLogin = findViewById(R.id.KLogin);
         eSenha = findViewById(R.id.KSenha);
         cLembrar = findViewById(R.id.KLembrar);
+        cLeves = findViewById(R.id.KLeves);
         bJogar = findViewById(R.id.KJogar);
         painelLogin = findViewById(R.id.KPainelLogin);
         sIdioma = findViewById(R.id.KIdioma);
@@ -78,6 +79,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
 
         eLogin.setText(prefs.getString("login", ""));
         cLembrar.setChecked(prefs.getBoolean("lembrar", false));
+        cLeves.setChecked(prefs.getBoolean("leves", true));
         if (cLembrar.isChecked()) {
             String s = Cofre.abrir(this, prefs.getString("senha", ""));
             if (s != null) eSenha.setText(s);
@@ -167,12 +169,13 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         ed.apply();
 
         final String idioma = idiomaEscolhido();
-        prefs.edit().putString("idioma", idioma).apply();
+        final boolean leves = cLeves.isChecked();
+        prefs.edit().putString("idioma", idioma).putBoolean("leves", leves).apply();
         ocupado = true;
         bJogar.setEnabled(false);
         fila.execute(() -> {
             // Atualiza ANTES de autorizar: o servidor so guarda a autorizacao por pouco tempo.
-            String erro = instalador.atualizarJogo(idioma);
+            String erro = instalador.atualizarJogo(idioma, leves);
             if (erro == null) erro = instalador.autorizar(login, senha);
             final String fim = erro;
             runOnUiThread(() -> {
@@ -198,7 +201,6 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", c.id);
         intent.putExtra("exec_path", instalador.getPastaJogo().getPath() + "/AMo.exe alpha Test");
-        intent.putExtra("karos_tela_cheia", true);
         startActivity(intent);
     }
 
@@ -366,6 +368,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         eLogin.setEnabled(sim);
         eSenha.setEnabled(sim);
         cLembrar.setEnabled(sim);
+        cLeves.setEnabled(sim);
         bJogar.setEnabled(sim);
         painelLogin.setVisibility(View.VISIBLE);
     }

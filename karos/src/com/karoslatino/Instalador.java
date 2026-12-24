@@ -267,7 +267,7 @@ public class Instalador {
 
     public Atualizador atualizador() { return new Atualizador(getPastaJogo(), prog); }
 
-    public String atualizarJogo(String idioma) {
+    public String atualizarJogo(String idioma, boolean graficosLeves) {
         try {
             Atualizador a = new Atualizador(getPastaJogo(), prog);
             String erro = idioma != null ? a.trocarIdioma(idioma) : null;
@@ -275,7 +275,7 @@ public class Instalador {
             erro = a.atualizar();
             if (erro != null) return erro;
             a.ajustarAMo();
-            graficosMinimos();
+            if (graficosLeves) graficosMinimos();
             telaCheia();
             return null;
         }
@@ -284,10 +284,8 @@ public class Instalador {
         }
     }
 
-    /** Na 1a vez deixa os graficos no minimo (HKCU\Software\Karos). Depois o jogador muda no menu Opcoes. */
+    /** "Graficos leves" marcado na tela de login: a cada JOGAR grava os graficos no minimo (HKCU\Software\Karos). */
     private void graficosMinimos() {
-        File marca = new File(getPastaJogo(), "gmxp-cfg/graficos_celular.txt");
-        if (marca.isFile()) return;
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         String chave = "Software\\Karos";
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
@@ -296,34 +294,26 @@ public class Instalador {
                 reg.setDwordValue(chave, n, 0);
             }
         }
-        FileUtils.writeString(marca, "graficos no minimo aplicados pelo app\n");
     }
 
     /**
-     * Tela cheia: o jogo roda em janela 16:9 um pouco menor que a tela do Wine (1152x648 numa tela 1280x720) e o
-     * "Force Fullscreen" do Winlator estica para a tela toda e esconde a barra de titulo (ele so age em janelas menores
-     * que a tela). WinSize > 7 = resolucao personalizada (AMo 0x4221b9). Uma vez so; depois o jogador muda no menu.
+     * Tela: 1024x768 em tela cheia de verdade. A tela do Wine (container) fica do mesmo tamanho do jogo, assim o
+     * modo tela cheia do jogo funciona (janela sem barra de titulo, estilo 0x90000000 em 0x4238fa). No celular sobra
+     * faixa preta dos lados (4:3). Uma vez so (marca tela_celular3.txt); depois o jogador muda no menu do jogo.
      */
     private void telaCheia() {
-        File userReg = new File(container.getRootDir(), ".wine/user.reg");
-        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular2.txt");
+        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular3.txt");
         if (marca.isFile()) return;
-        int w = 1280, h = 720;
-        try {
-            String[] t = container.getScreenSize().toLowerCase(Locale.ROOT).split("x");
-            w = Integer.parseInt(t[0].trim());
-            h = Integer.parseInt(t[1].trim());
-        }
-        catch (Exception ignored) {}
-        int gw = (w * 9 / 10) & ~7, gh = gw * 9 / 16;
-        if (gh >= h) { gh = (h * 9 / 10) & ~7; gw = gh * 16 / 9; }
+        container.setScreenSize("1024x768");
+        container.saveData();
+        File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            reg.setDwordValue("Software\\Karos", "FullScreen", 0);
-            reg.setDwordValue("Software\\Karos", "WinSize", 8);
-            reg.setDwordValue("Software\\Karos", "WinSizeWidth", gw);
-            reg.setDwordValue("Software\\Karos", "WinSizeHeight", gh);
+            reg.setDwordValue("Software\\Karos", "FullScreen", 1);
+            reg.setDwordValue("Software\\Karos", "WinSize", 0);
+            reg.setDwordValue("Software\\Karos", "WinSizeWidth", 1024);
+            reg.setDwordValue("Software\\Karos", "WinSizeHeight", 768);
         }
-        FileUtils.writeString(marca, "janela " + gw + "x" + gh + " esticada (Force Fullscreen)\n");
+        FileUtils.writeString(marca, "tela cheia 1024x768 (container 1024x768)\n");
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
