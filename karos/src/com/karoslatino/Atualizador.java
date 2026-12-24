@@ -152,8 +152,11 @@ public class Atualizador {
             if (low.startsWith("tools/") || low.equals("launcher.exe") || low.equals("amo.exe")) continue;
             String rootCopy = null, dstRel = rel;
             if (low.startsWith("gmxp-cfg/lang-")) {
-                if (!low.startsWith(langPrefix.toLowerCase(Locale.ROOT))) continue;
-                rootCopy = rel.substring(langPrefix.length());
+                if (low.startsWith(langPrefix.toLowerCase(Locale.ROOT))) rootCopy = rel.substring(langPrefix.length());
+                else {
+                    int cut = low.indexOf('/', "gmxp-cfg/lang-".length());
+                    if (cut < 0 || !arquivo(rel.substring(0, cut)).isDirectory()) continue;   // idioma que o celular nao tem
+                }
             }
             else if (low.startsWith("mobile/")) {
                 dstRel = rel.substring("mobile/".length());
@@ -321,6 +324,49 @@ public class Atualizador {
     private String relativo(File f) {
         String r = raiz.getAbsolutePath(), p = f.getAbsolutePath();
         return p.startsWith(r) ? p.substring(r.length()).replaceAll("^/+", "") : f.getName();
+    }
+
+    // ------------------------------------------------------------------ idioma
+
+    public static final String[][] IDIOMAS = {{"pt", "Português"}, {"es", "Español"}, {"en", "English"}, {"fr", "Français"},
+        {"de", "Deutsch"}, {"pl", "Polski"}, {"tr", "Türkçe"}, {"ru", "Русский"}};
+
+    public String idiomaAtual() {
+        String l = ler(new File(raiz, "gmxp-cfg/current_lang.txt"));
+        return l.isEmpty() ? "pt" : l;
+    }
+
+    public boolean temIdioma(String lang) {
+        return arquivo("gmxp-cfg/lang-" + lang + "/AMo.exe").isFile();
+    }
+
+    /** Igual ao set_language.py do PC: copia gmxp-cfg/lang-xx para a raiz e grava current_lang.txt. */
+    public String trocarIdioma(String lang) throws IOException {
+        if (lang.equals(idiomaAtual()) && arquivo("AMo.exe").isFile()) return null;
+        File pasta = arquivo("gmxp-cfg/lang-" + lang);
+        if (!new File(pasta, "AMo.exe").isFile()) return "Esse idioma nao esta instalado no celular.";
+        prog.etapa("Trocando o idioma...", -1);
+        copiarPasta(pasta, raiz);
+        escrever(new File(raiz, "gmxp-cfg/current_lang.txt"), lang);
+        new File(raiz, "gmxp-cfg/lang_pending").delete();
+        return null;
+    }
+
+    private void copiarPasta(File src, File dst) throws IOException {
+        File[] itens = src.listFiles();
+        if (itens == null) return;
+        for (File f : itens) {
+            File alvo = new File(dst, f.getName());
+            if (!alvo.exists()) {
+                String[] nomes = dst.list();
+                if (nomes != null) for (String n : nomes) if (n.equalsIgnoreCase(f.getName())) { alvo = new File(dst, n); break; }
+            }
+            if (f.isDirectory()) {
+                alvo.mkdirs();
+                copiarPasta(f, alvo);
+            }
+            else if (alvo.length() != f.length() || !shaArquivo(alvo).equals(shaArquivo(f))) copiar(f, alvo);
+        }
     }
 
     // ------------------------------------------------------------------ AMo.exe do celular

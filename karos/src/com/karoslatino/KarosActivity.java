@@ -4,7 +4,16 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
+import android.widget.ArrayAdapter;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import androidx.appcompat.app.AlertDialog;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -41,6 +50,8 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     private CheckBox cLembrar;
     private Button bJogar;
     private View painelLogin;
+    private Spinner sIdioma;
+    private final List<String> codigosIdioma = new ArrayList<>();
 
     private final ExecutorService fila = Executors.newSingleThreadExecutor();
     private Instalador instalador;
@@ -61,6 +72,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         cLembrar = findViewById(R.id.KLembrar);
         bJogar = findViewById(R.id.KJogar);
         painelLogin = findViewById(R.id.KPainelLogin);
+        sIdioma = findViewById(R.id.KIdioma);
         prefs = getSharedPreferences("karos", MODE_PRIVATE);
         instalador = new Instalador(this, this);
 
@@ -72,6 +84,9 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         }
 
         bJogar.setOnClickListener(v -> jogar());
+        findViewById(R.id.KSite).setOnClickListener(v -> abrirSite());
+        findViewById(R.id.KCriarConta).setOnClickListener(v -> criarConta());
+        montarIdiomas();
         eSenha.setOnEditorActionListener((v, actionId, event) -> {
             boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_DOWN;
             if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE || enter) {
@@ -122,6 +137,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
                     return;
                 }
                 pronto = true;
+                montarIdiomas();
                 bJogar.setText("JOGAR");
                 etapa("Pronto para jogar.", -2);
                 mostrarLogin(true);
@@ -149,11 +165,13 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         else ed.remove("senha");
         ed.apply();
 
+        final String idioma = idiomaEscolhido();
+        prefs.edit().putString("idioma", idioma).apply();
         ocupado = true;
         bJogar.setEnabled(false);
         fila.execute(() -> {
             // Atualiza ANTES de autorizar: o servidor so guarda a autorizacao por pouco tempo.
-            String erro = instalador.atualizarJogo();
+            String erro = instalador.atualizarJogo(idioma);
             if (erro == null) erro = instalador.autorizar(login, senha);
             final String fim = erro;
             runOnUiThread(() -> {
@@ -188,7 +206,114 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         if (pronto && !ocupado) etapa("Pronto para jogar.", -2);
     }
 
+    // ------------------------------------------------------------------ idioma
+
+    /** Lista os idiomas (so os que o jogo instalado tem, depois da 1a instalacao). */
+    private void montarIdiomas() {
+        Atualizador a = pronto ? instalador.atualizador() : null;
+        codigosIdioma.clear();
+        List<String> nomes = new ArrayList<>();
+        for (String[] l : Atualizador.IDIOMAS) {
+            if (a != null && !a.temIdioma(l[0])) continue;
+            codigosIdioma.add(l[0]);
+            nomes.add(l[1]);
+        }
+        ArrayAdapter<String> ad = new ArrayAdapter<>(this, R.layout.karos_item_idioma, nomes);
+        ad.setDropDownViewResource(R.layout.karos_item_idioma);
+        sIdioma.setAdapter(ad);
+        String quer = prefs.getString("idioma", null);
+        if (quer == null && a != null) quer = a.idiomaAtual();
+        if (quer == null) quer = Locale.getDefault().getLanguage();
+        int i = codigosIdioma.indexOf(quer);
+        sIdioma.setSelection(i >= 0 ? i : Math.max(0, codigosIdioma.indexOf("pt")));
+    }
+
+    private String idiomaEscolhido() {
+        int i = sIdioma.getSelectedItemPosition();
+        return i >= 0 && i < codigosIdioma.size() ? codigosIdioma.get(i) : null;
+    }
+
+    // ------------------------------------------------------------------ site e cadastro
+
+    private void abrirSite() {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.karoslatino.com.br")));
+        }
+        catch (Exception e) {
+            etapa("Nao encontrei um navegador no celular.", -2);
+        }
+    }
+
+    private EditText campo(String dica, int tipo) {
+        EditText e = new EditText(this);
+        e.setHint(dica);
+        e.setInputType(tipo);
+        e.setSingleLine(true);
+        return e;
+    }
+
+    private void criarConta() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int)(20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+        final EditText cLogin = campo("Login (2 a 16 letras ou numeros)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        final EditText cSenha = campo("Senha", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText cConf = campo("Confirmar senha", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        final EditText cEmail = campo("E-mail (para recuperar a senha)", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        final TextView aviso = new TextView(this);
+        aviso.setTextColor(0xFFFF6B6B);
+        box.addView(cLogin);
+        box.addView(cSenha);
+        box.addView(cConf);
+        box.addView(cEmail);
+        box.addView(aviso);
+
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+            .setTitle("Criar conta")
+            .setView(box)
+            .setPositiveButton("CRIAR", null)
+            .setNegativeButton("Cancelar", null)
+            .create();
+        dlg.setOnShowListener(d -> dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            final String login = cLogin.getText().toString().trim();
+            final String senha = cSenha.getText().toString();
+            final String email = cEmail.getText().toString().trim();
+            String nucleo = login.replace("_", "");
+            if (login.length() < 2 || login.length() > 16 || nucleo.isEmpty() || !nucleo.matches("[\\p{L}\\p{N}]+")) {
+                aviso.setText("Login: 2 a 16 letras, numeros ou _.");
+                return;
+            }
+            if (senha.length() < 2) { aviso.setText("Senha muito curta."); return; }
+            if (!senha.equals(cConf.getText().toString())) { aviso.setText("As senhas nao conferem."); return; }
+            if (!email.isEmpty() && (!email.contains("@") || !email.substring(email.indexOf('@')).contains("."))) {
+                aviso.setText("E-mail invalido.");
+                return;
+            }
+            aviso.setTextColor(0xFFF0E6D2);
+            aviso.setText("Criando a conta...");
+            v.setEnabled(false);
+            new Thread(() -> {
+                String erro = Instalador.cadastrar(login, senha, email);
+                runOnUiThread(() -> {
+                    v.setEnabled(true);
+                    if (erro != null) {
+                        aviso.setTextColor(0xFFFF6B6B);
+                        aviso.setText(erro);
+                        return;
+                    }
+                    dlg.dismiss();
+                    eLogin.setText(login);
+                    eSenha.setText(senha);
+                    etapa("Conta criada! Toque em JOGAR.", -2);
+                });
+            }).start();
+        }));
+        dlg.show();
+    }
+
     private void mostrarLogin(boolean sim) {
+        sIdioma.setEnabled(sim);
         eLogin.setEnabled(sim);
         eSenha.setEnabled(sim);
         cLembrar.setEnabled(sim);

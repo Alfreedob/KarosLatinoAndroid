@@ -88,6 +88,37 @@ public final class Rede {
         if (tamanho > 0 && destino.length() != tamanho) throw new IOException("download incompleto");
     }
 
+    /** POST com JSON; devolve o JSON da resposta (mesmo com erro HTTP, a API responde {"ok":false,"error":...}). */
+    public static org.json.JSONObject postJson(String url, org.json.JSONObject corpo) throws IOException {
+        HttpURLConnection c = (HttpURLConnection)new URL(url).openConnection();
+        try {
+            c.setConnectTimeout(10000);
+            c.setReadTimeout(30000);
+            c.setRequestMethod("POST");
+            c.setDoOutput(true);
+            c.setRequestProperty("Content-Type", "application/json");
+            c.setRequestProperty("User-Agent", "KarosLatino-Android");
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(corpo.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in == null) throw new IOException("HTTP " + code);
+            ByteArrayOutputStream buf = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) buf.write(b, 0, n);
+            in.close();
+            try {
+                return new org.json.JSONObject(new String(buf.toByteArray(), StandardCharsets.UTF_8));
+            }
+            catch (org.json.JSONException e) {
+                throw new IOException("resposta invalida (HTTP " + code + ")");
+            }
+        }
+        finally { c.disconnect(); }
+    }
+
     public static String auth(String ip, String login, String senha) throws IOException {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(ip, 10200), 6000);

@@ -265,10 +265,14 @@ public class Instalador {
 
     // ------------------------------------------------------------------ 4. atualizacao + ajustes do celular
 
-    public String atualizarJogo() {
+    public Atualizador atualizador() { return new Atualizador(getPastaJogo(), prog); }
+
+    public String atualizarJogo(String idioma) {
         try {
             Atualizador a = new Atualizador(getPastaJogo(), prog);
-            String erro = a.atualizar();
+            String erro = idioma != null ? a.trocarIdioma(idioma) : null;
+            if (erro != null) return erro;
+            erro = a.atualizar();
             if (erro != null) return erro;
             a.ajustarAMo();
             graficosMinimos();
@@ -297,6 +301,23 @@ public class Instalador {
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
+
+    /** Cadastro pela mesma API do site (api.php?p=register). */
+    public static String cadastrar(String login, String senha, String email) {
+        try {
+            JSONObject corpo = new JSONObject();
+            corpo.put("login", login);
+            corpo.put("password", senha);
+            corpo.put("email", email);
+            JSONObject r = Rede.postJson("https://www.karoslatino.com.br/api.php?p=register", corpo);
+            if (r.optBoolean("ok", false)) return null;
+            String e = r.optString("error", "");
+            return e.isEmpty() ? "Nao foi possivel criar a conta." : e;
+        }
+        catch (Exception e) {
+            return "Nao foi possivel falar com o servidor. Verifique a internet e tente de novo.";
+        }
+    }
 
     public String autorizar(String login, String senha) {
         prog.etapa("Entrando...", -1);
