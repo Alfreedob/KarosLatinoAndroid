@@ -276,6 +276,7 @@ public class Instalador {
             if (erro != null) return erro;
             a.ajustarAMo();
             graficosMinimos();
+            telaCheia();
             return null;
         }
         catch (Throwable t) {
@@ -291,13 +292,38 @@ public class Instalador {
         String chave = "Software\\Karos";
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
             for (String n : new String[]{"Shadow", "Reflection", "Specular", "Bloom", "ViewEffect", "LodTerrain",
-                    "RangeTerrain", "RangeObj", "CharCount", "WarDefaultVisual", "WinSize"}) {
+                    "RangeTerrain", "RangeObj", "CharCount", "WarDefaultVisual"}) {
                 reg.setDwordValue(chave, n, 0);
             }
-            reg.setDwordValue(chave, "WinSizeWidth", 1024);
-            reg.setDwordValue(chave, "WinSizeHeight", 768);
         }
         FileUtils.writeString(marca, "graficos no minimo aplicados pelo app\n");
+    }
+
+    /**
+     * Tela cheia: o jogo usa a mesma resolucao da tela do Wine (container, 1280x720), assim nao sobra borda nem a barra
+     * de titulo (minimizar/maximizar/fechar). WinSize > 7 = resolucao personalizada (AMo 0x4221b9). Uma vez so.
+     * E o Wine nao desenha moldura nas janelas (X11 Driver Decorated=N), sempre.
+     */
+    private void telaCheia() {
+        File userReg = new File(container.getRootDir(), ".wine/user.reg");
+        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular.txt");
+        int w = 1280, h = 720;
+        try {
+            String[] t = container.getScreenSize().toLowerCase(Locale.ROOT).split("x");
+            w = Integer.parseInt(t[0].trim());
+            h = Integer.parseInt(t[1].trim());
+        }
+        catch (Exception ignored) {}
+        try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
+            reg.setStringValue("Software\\Wine\\X11 Driver", "Decorated", "N");
+            if (!marca.isFile()) {
+                reg.setDwordValue("Software\\Karos", "FullScreen", 1);
+                reg.setDwordValue("Software\\Karos", "WinSize", 8);
+                reg.setDwordValue("Software\\Karos", "WinSizeWidth", w);
+                reg.setDwordValue("Software\\Karos", "WinSizeHeight", h);
+            }
+        }
+        if (!marca.isFile()) FileUtils.writeString(marca, "tela cheia " + w + "x" + h + "\n");
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
