@@ -20,11 +20,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.RandomAccessFile;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
@@ -224,6 +220,9 @@ public class Instalador {
         }
         catch (IOException e) {
             return "O download parou (" + e.getMessage() + "). Toque em TENTAR DE NOVO: continua de onde parou.";
+        }
+        catch (org.json.JSONException e) {
+            return "Lista de download invalida no site (" + e.getMessage() + ").";
         }
 
         if (!new File(pasta, "AMo.exe").isFile()) return "O pacote do jogo esta incompleto (falta o AMo.exe).";
