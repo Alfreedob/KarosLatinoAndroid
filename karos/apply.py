@@ -115,6 +115,21 @@ def gradle(app):
     gravar(p, s)
 
 
+def tela_jogo(main):
+    """Ajustes na tela do jogo (Winlator):
+    - desenha sempre (RENDERMODE_CONTINUOUSLY): com DXVK o jogo so andava com o dedo na tela, porque a tela so era
+      redesenhada quando havia toque (RENDERMODE_WHEN_DIRTY) e o DXVK fica esperando esse quadro terminar;
+    - 'Force Fullscreen' ligado quando o app do Karos abre o jogo (extra karos_tela_cheia): estica a janela do jogo
+      para a tela toda e esconde a barra de titulo."""
+    p = os.path.join(main, 'java', 'com', 'winlator', 'widget', 'XServerView.java')
+    gravar(p, trocar_uma(ler(p), 'setRenderMode(RENDERMODE_WHEN_DIRTY);', 'setRenderMode(RENDERMODE_CONTINUOUSLY);', 'XServerView'))
+    p = os.path.join(main, 'java', 'com', 'winlator', 'XServerDisplayActivity.java')
+    gravar(p, trocar_uma(ler(p),
+        'renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));',
+        'renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || getIntent().getBooleanExtra("karos_tela_cheia", false));',
+        'XServerDisplayActivity'))
+
+
 def nome_app(res):
     for base, _, nomes in os.walk(res):
         for n in nomes:
@@ -189,6 +204,7 @@ def main():
     print('3. build.gradle')
     gradle(app)
     nome_app(os.path.join(main_, 'res'))
+    tela_jogo(main_)
     print(f'4. caminho interno -> {NOVO.decode()}')
     caminhos_texto(main_)
     caminhos_tzst(os.path.join(main_, 'assets'))

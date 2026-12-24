@@ -300,13 +300,14 @@ public class Instalador {
     }
 
     /**
-     * Tela cheia: o jogo usa a mesma resolucao da tela do Wine (container, 1280x720), assim nao sobra borda nem a barra
-     * de titulo (minimizar/maximizar/fechar). WinSize > 7 = resolucao personalizada (AMo 0x4221b9). Uma vez so.
-     * E o Wine nao desenha moldura nas janelas (X11 Driver Decorated=N), sempre.
+     * Tela cheia: o jogo roda em janela 16:9 um pouco menor que a tela do Wine (1152x648 numa tela 1280x720) e o
+     * "Force Fullscreen" do Winlator estica para a tela toda e esconde a barra de titulo (ele so age em janelas menores
+     * que a tela). WinSize > 7 = resolucao personalizada (AMo 0x4221b9). Uma vez so; depois o jogador muda no menu.
      */
     private void telaCheia() {
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
-        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular.txt");
+        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular2.txt");
+        if (marca.isFile()) return;
         int w = 1280, h = 720;
         try {
             String[] t = container.getScreenSize().toLowerCase(Locale.ROOT).split("x");
@@ -314,16 +315,15 @@ public class Instalador {
             h = Integer.parseInt(t[1].trim());
         }
         catch (Exception ignored) {}
+        int gw = (w * 9 / 10) & ~7, gh = gw * 9 / 16;
+        if (gh >= h) { gh = (h * 9 / 10) & ~7; gw = gh * 16 / 9; }
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            reg.setStringValue("Software\\Wine\\X11 Driver", "Decorated", "N");
-            if (!marca.isFile()) {
-                reg.setDwordValue("Software\\Karos", "FullScreen", 1);
-                reg.setDwordValue("Software\\Karos", "WinSize", 8);
-                reg.setDwordValue("Software\\Karos", "WinSizeWidth", w);
-                reg.setDwordValue("Software\\Karos", "WinSizeHeight", h);
-            }
+            reg.setDwordValue("Software\\Karos", "FullScreen", 0);
+            reg.setDwordValue("Software\\Karos", "WinSize", 8);
+            reg.setDwordValue("Software\\Karos", "WinSizeWidth", gw);
+            reg.setDwordValue("Software\\Karos", "WinSizeHeight", gh);
         }
-        if (!marca.isFile()) FileUtils.writeString(marca, "tela cheia " + w + "x" + h + "\n");
+        FileUtils.writeString(marca, "janela " + gw + "x" + gh + " esticada (Force Fullscreen)\n");
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
