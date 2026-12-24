@@ -102,6 +102,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         });
 
         mostrarLogin(false);
+        verificarApp();
         if (pedirPermissao()) return;
         preparar();
     }
@@ -232,6 +233,53 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     private String idiomaEscolhido() {
         int i = sIdioma.getSelectedItemPosition();
         return i >= 0 && i < codigosIdioma.size() ? codigosIdioma.get(i) : null;
+    }
+
+    // ------------------------------------------------------------------ atualizacao do app
+
+    private void verificarApp() {
+        AtualizaApp.arquivo(this).delete();          // sobra de uma atualizacao ja instalada
+        new Thread(() -> {
+            AtualizaApp.Versao v = AtualizaApp.verificar(this);
+            if (v != null) runOnUiThread(() -> oferecerApp(v));
+        }).start();
+    }
+
+    private void oferecerApp(AtualizaApp.Versao v) {
+        if (isFinishing()) return;
+        String mb = v.tamanho > 0 ? String.format(Locale.US, " (%d MB)", v.tamanho >> 20) : "";
+        new AlertDialog.Builder(this)
+            .setTitle("Nova versao do app")
+            .setMessage("Esta disponivel a versao " + v.nome + mb + " do KarosLatino (voce tem a " +
+                AtualizaApp.versaoInstalada(this) + ").\n\nO jogo ja baixado e o seu login continuam no celular.")
+            .setPositiveButton("ATUALIZAR", (d, w) -> baixarApp(v))
+            .setNegativeButton("Depois", null)
+            .show();
+    }
+
+    private void baixarApp(AtualizaApp.Versao v) {
+        final java.io.File apk = AtualizaApp.arquivo(this);
+        apk.delete();
+        etapa("Baixando a versao " + v.nome + "...", 0);
+        new Thread(() -> {
+            try {
+                Rede.baixarArquivo(v.url, apk, v.tamanho, (feito, total) ->
+                    etapa(String.format(Locale.US, "Baixando a versao %s (%d / %d MB)", v.nome, feito >> 20, Math.max(total, 0) >> 20),
+                        total > 0 ? (int)(feito * 100 / total) : -1));
+                runOnUiThread(() -> {
+                    etapa("Toque em ATUALIZAR na janela do Android.", -2);
+                    try {
+                        AtualizaApp.instalar(this, apk);
+                    }
+                    catch (Exception e) {
+                        etapa("Nao consegui abrir o instalador: " + e.getMessage(), -2);
+                    }
+                });
+            }
+            catch (Exception e) {
+                etapa("Falha ao baixar a nova versao (" + e.getMessage() + ").", -2);
+            }
+        }).start();
     }
 
     // ------------------------------------------------------------------ site e cadastro

@@ -77,6 +77,9 @@ def manifesto(main):
     s = trocar_uma(s, 'android:icon="@mipmap/ic_launcher"',
                    'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"\n        android:usesCleartextTraffic="true"',
                    'manifesto (icone)')
+    s = trocar_uma(s, '<uses-permission android:name="android.permission.INTERNET"/>',
+                   '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>',
+                   'manifesto (permissao de instalar)')
     s = trocar_uma(s, 'android:authorities="com.winlator.FileProvider"', f'android:authorities="{PACOTE}.FileProvider"', 'manifesto (provider)')
     gravar(p, s)
 
