@@ -1,0 +1,70 @@
+name: Gerar APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Codigo do Karos
+        uses: actions/checkout@v4
+
+      - name: Codigo do Winlator (versao fixa em karos/UPSTREAM)
+        run: |
+          git init -q upstream
+          git -C upstream remote add origin https://github.com/brunodev85/winlator-app
+          git -C upstream fetch -q --depth 1 origin "$(cat karos/UPSTREAM)"
+          git -C upstream checkout -q FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Transformar em KarosLatino
+        run: |
+          pip install -q zstandard
+          python karos/apply.py upstream
+
+      - name: Ferramentas Android (NDK e CMake)
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;24.0.8215888" "cmake;3.22.1" > /dev/null
+
+      - name: Chave de assinatura
+        env:
+          KEYSTORE_B64: ${{ secrets.KAROS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/karos.jks"
+            echo "KAROS_KEYSTORE=$RUNNER_TEMP/karos.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem a chave KAROS_KEYSTORE_B64 nos Secrets: APK assinado com chave de teste."
+          fi
+
+      - name: Compilar
+        env:
+          KAROS_KEYSTORE_PASS: ${{ secrets.KAROS_KEYSTORE_PASS }}
+          KAROS_KEY_ALIAS: ${{ secrets.KAROS_KEY_ALIAS }}
+          KAROS_KEY_PASS: ${{ secrets.KAROS_KEY_PASS }}
+        working-directory: upstream
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../saida
+          cp app/build/outputs/apk/release/*.apk "../saida/KarosLatino-1.0.${GITHUB_RUN_NUMBER}.apk"
+
+      - name: Guardar o APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: KarosLatino-1.0.${{ github.run_number }}
+          path: saida/*.apk
+          retention-days: 30

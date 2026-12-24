@@ -1,0 +1,7 @@
+upstream/
+saida/
+*.jks
+*.keystore
+local.properties
+.gradle/
+build/

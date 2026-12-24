@@ -1,0 +1,316 @@
+package com.karoslatino;
+
+import androidx.appcompat.app.AppCompatActivity;
+
+import com.winlator.SettingsFragment;
+import com.winlator.container.Container;
+import com.winlator.container.ContainerManager;
+import com.winlator.core.FileUtils;
+import com.winlator.core.TarCompressorUtils;
+import com.winlator.core.WineInfo;
+import com.winlator.core.WineRegistryEditor;
+import com.winlator.xenvironment.RootFS;
+import com.winlator.xenvironment.RootFSInstaller;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Tudo que roda em segundo plano: sistema do Winlator, container, download do jogo, atualizacao e AUTH.
+ * Os metodos devolvem null quando deu certo, ou a mensagem para mostrar ao jogador.
+ */
+public class Instalador {
+    public interface Progresso { void etapa(String texto, int pct); }
+
+    /** Lista das partes do jogo (zip) e versao do pacote base. Fica no site, publicado pelo PUBLICAR_SITE. */
+    public static final String CONFIG_URL = "https://www.karoslatino.com.br/mobile.json";
+    public static final String NOME_CONTAINER = "KarosLatino";
+
+    private final AppCompatActivity act;
+    private final Progresso prog;
+    private Container container;
+
+    public Instalador(AppCompatActivity act, Progresso prog) {
+        this.act = act;
+        this.prog = prog;
+    }
+
+    public Container getContainer() { return container; }
+
+    public File getPastaJogo() {
+        return new File(container.getRootDir(), ".wine/drive_c/KarosLatino");
+    }
+
+    public String prepararTudo() {
+        try {
+            prog.etapa("Preparando...", -1);
+            instalarSistema();
+            if (!acharOuCriarContainer()) return "Nao consegui preparar o sistema do jogo. Toque em TENTAR DE NOVO.";
+            String e = baixarJogoSePreciso();
+            if (e != null) return e;
+            return null;
+        }
+        catch (Throwable t) {
+            return "Erro ao preparar: " + t.getMessage();
+        }
+    }
+
+    // ------------------------------------------------------------------ 1. sistema (igual ao RootFSInstaller)
+
+    private void instalarSistema() {
+        RootFS rootFS = RootFS.find(act);
+        if (rootFS.isValid() && rootFS.getVersion() >= RootFSInstaller.LATEST_VERSION) return;
+
+        prog.etapa("Instalando arquivos do sistema (so na 1a vez)...", 0);
+        final CountDownLatch feito = new CountDownLatch(1);
+        act.runOnUiThread(() -> {
+            SettingsFragment.resetPreferenceVersions(act);
+            feito.countDown();
+        });
+        try { feito.await(); } catch (InterruptedException ignored) {}
+
+        File rootDir = rootFS.getRootDir();
+        limparRootDir(rootDir);
+        final long total = TarCompressorUtils.getContentLength(TarCompressorUtils.Type.ZSTD, act, RootFSInstaller.FILENAME, rootDir);
+        final AtomicLong feitoBytes = new AtomicLong();
+        boolean ok = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, act, RootFSInstaller.FILENAME, rootDir, (file, size) -> {
+            if (size > 0 && total > 0) {
+                long t = feitoBytes.addAndGet(size);
+                prog.etapa("Instalando arquivos do sistema (so na 1a vez)...", (int)(t * 100 / total));
+            }
+            return file;
+        });
+        if (!ok) throw new RuntimeException("falha ao instalar os arquivos do sistema");
+        rootFS.createRFSVersionFile(RootFSInstaller.LATEST_VERSION);
+
+        // mesma regra do RootFSInstaller: containers antigos atualizam o wineprefix na proxima abertura
+        ContainerManager manager = new ContainerManager(act);
+        for (Container c : manager.getContainers()) {
+            String rfsVersion = c.getExtra("rfsVersion");
+            if (!rfsVersion.isEmpty() && WineInfo.isMainWineVersion(c.getWineVersion()) &&
+                Short.parseShort(rfsVersion) <= RootFSInstaller.UPDATE_WINEPREFIX_VERSION) {
+                c.putExtra("wineprefixNeedsUpdate", "t");
+            }
+            c.putExtra("rfsVersion", null);
+            c.saveData();
+        }
+    }
+
+    private static void limparRootDir(File rootDir) {
+        if (!rootDir.isDirectory()) {
+            rootDir.mkdirs();
+            return;
+        }
+        File[] files = rootDir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            if (f.isDirectory() && f.getName().equals("home")) continue;
+            if (f.isDirectory() && f.getName().equals("opt")) {
+                File[] opt = f.listFiles();
+                if (opt != null) for (File o : opt) if (!o.getName().equals("installed-wine")) FileUtils.delete(o);
+                continue;
+            }
+            FileUtils.delete(f);
+        }
+    }
+
+    // ------------------------------------------------------------------ 2. container
+
+    private boolean acharOuCriarContainer() throws Exception {
+        ContainerManager manager = new ContainerManager(act);
+        for (Container c : manager.getContainers()) {
+            if ("1".equals(c.getExtra("karos"))) {
+                container = c;
+                return true;
+            }
+        }
+        prog.etapa("Criando o ambiente do jogo...", -1);
+        JSONObject data = new JSONObject();
+        data.put("name", NOME_CONTAINER);
+        final AtomicReference<Container> criado = new AtomicReference<>();
+        final CountDownLatch feito = new CountDownLatch(1);
+        act.runOnUiThread(() -> manager.createContainerAsync(data, c -> {
+            criado.set(c);
+            feito.countDown();
+        }));
+        feito.await();
+        container = criado.get();
+        if (container == null) return false;
+        container.putExtra("karos", "1");
+        container.saveData();
+        return true;
+    }
+
+    // ------------------------------------------------------------------ 3. jogo (partes .zip independentes)
+
+    private File arquivoBase() { return new File(getPastaJogo(), "gmxp-cfg/mobile_base.txt"); }
+
+    private String baixarJogoSePreciso() {
+        File pasta = getPastaJogo();
+        File base = arquivoBase();
+        if (new File(pasta, "AMo.exe").isFile() && base.isFile()) return null;
+
+        prog.etapa("Buscando informacoes do download...", -1);
+        JSONObject cfg;
+        try {
+            cfg = new JSONObject(new String(Rede.baixar(CONFIG_URL, 15000), "UTF-8"));
+        }
+        catch (Exception e) {
+            return "Sem conexao com o site do Karos Latino. Verifique a internet e toque em TENTAR DE NOVO.";
+        }
+        JSONArray partes = cfg.optJSONArray("partes");
+        if (partes == null || partes.length() == 0) return "Download do jogo ainda nao disponivel. Tente mais tarde.";
+        String versao = cfg.optString("cliente_versao", "1");
+
+        long total = 0;
+        for (int i = 0; i < partes.length(); i++) total += partes.optJSONObject(i).optLong("tamanho", 0);
+        long livre = act.getFilesDir().getUsableSpace();
+        long precisa = (long)(total * 2.2) + (300L << 20);
+        if (total > 0 && livre < precisa) {
+            return String.format(Locale.US, "Pouco espaco no celular: precisa de %.1f GB livres (tem %.1f GB).", precisa / 1e9, livre / 1e9);
+        }
+
+        File tmpDir = new File(act.getFilesDir(), "karos_download");
+        tmpDir.mkdirs();
+        File feitas = new File(tmpDir, "partes_ok.txt");
+        String ok = feitas.isFile() ? FileUtils.readString(feitas) : "";
+        if (!ok.startsWith("v=" + versao + "\n")) {           // versao nova do pacote: comeca do zero
+            FileUtils.delete(pasta);
+            FileUtils.clear(tmpDir);
+            ok = "v=" + versao + "\n";
+            FileUtils.writeString(feitas, ok);
+        }
+        pasta.mkdirs();
+
+        try {
+            for (int i = 0; i < partes.length(); i++) {
+                JSONObject p = partes.getJSONObject(i);
+                String marca = "p" + i + "\n";
+                if (ok.contains(marca)) continue;
+                String rotulo = "Baixando o jogo: parte " + (i + 1) + " de " + partes.length();
+                File zip = new File(tmpDir, "parte" + i + ".zip");
+                Rede.baixarArquivo(p.getString("url"), zip, p.optLong("tamanho", -1), (feito, tam) ->
+                    prog.etapa(rotulo + String.format(Locale.US, " (%d / %d MB)", feito >> 20, tam >> 20), tam > 0 ? (int)(feito * 100 / tam) : -1));
+                String sha = p.optString("sha256", "");
+                if (!sha.isEmpty()) {
+                    prog.etapa("Conferindo a parte " + (i + 1) + "...", -1);
+                    if (!sha.equalsIgnoreCase(Atualizador.shaArquivo(zip))) {
+                        zip.delete();
+                        return "A parte " + (i + 1) + " veio corrompida. Toque em TENTAR DE NOVO para baixar outra vez.";
+                    }
+                }
+                descompactar(zip, pasta, "Instalando: parte " + (i + 1) + " de " + partes.length());
+                zip.delete();
+                ok += marca;
+                FileUtils.writeString(feitas, ok);
+            }
+        }
+        catch (IOException e) {
+            return "O download parou (" + e.getMessage() + "). Toque em TENTAR DE NOVO: continua de onde parou.";
+        }
+
+        if (!new File(pasta, "AMo.exe").isFile()) return "O pacote do jogo esta incompleto (falta o AMo.exe).";
+        new File(pasta, "gmxp-cfg").mkdirs();
+        FileUtils.writeString(base, versao + "\n");
+        FileUtils.delete(tmpDir);
+        return null;
+    }
+
+    private void descompactar(File zip, File destino, String rotulo) throws IOException {
+        String raiz = destino.getCanonicalPath() + File.separator;
+        long total = zip.length(), lido;
+        byte[] buf = new byte[1 << 16];
+        try (FileInputStream fin = new FileInputStream(zip);
+             ZipInputStream zin = new ZipInputStream(new BufferedInputStream(fin, 1 << 16))) {
+            ZipEntry e;
+            int ultimo = -1;
+            while ((e = zin.getNextEntry()) != null) {
+                String nome = e.getName().replace('\\', '/');
+                File alvo = new File(destino, nome);
+                if (!alvo.getCanonicalPath().startsWith(raiz)) continue;        // caminho com .. : ignora
+                if (e.isDirectory()) {
+                    alvo.mkdirs();
+                    continue;
+                }
+                alvo.getParentFile().mkdirs();
+                try (OutputStream out = new FileOutputStream(alvo)) {
+                    int n;
+                    while ((n = zin.read(buf)) > 0) out.write(buf, 0, n);
+                }
+                lido = fin.getChannel().position();
+                int pct = total > 0 ? (int)(lido * 100 / total) : -1;
+                if (pct != ultimo) {
+                    ultimo = pct;
+                    prog.etapa(rotulo + "...", pct);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 4. atualizacao + ajustes do celular
+
+    public String atualizarJogo() {
+        try {
+            Atualizador a = new Atualizador(getPastaJogo(), prog);
+            String erro = a.atualizar();
+            if (erro != null) return erro;
+            a.ajustarAMo();
+            graficosMinimos();
+            return null;
+        }
+        catch (Throwable t) {
+            return "Erro na atualizacao: " + t.getMessage();
+        }
+    }
+
+    /** Na 1a vez deixa os graficos no minimo (HKCU\Software\Karos). Depois o jogador muda no menu Opcoes. */
+    private void graficosMinimos() {
+        File marca = new File(getPastaJogo(), "gmxp-cfg/graficos_celular.txt");
+        if (marca.isFile()) return;
+        File userReg = new File(container.getRootDir(), ".wine/user.reg");
+        String chave = "Software\\Karos";
+        try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
+            for (String n : new String[]{"Shadow", "Reflection", "Specular", "Bloom", "ViewEffect", "LodTerrain",
+                    "RangeTerrain", "RangeObj", "CharCount", "WarDefaultVisual", "WinSize"}) {
+                reg.setDwordValue(chave, n, 0);
+            }
+            reg.setDwordValue(chave, "WinSizeWidth", 1024);
+            reg.setDwordValue(chave, "WinSizeHeight", 768);
+        }
+        FileUtils.writeString(marca, "graficos no minimo aplicados pelo app\n");
+    }
+
+    // ------------------------------------------------------------------ 5. AUTH (porta 10200)
+
+    public String autorizar(String login, String senha) {
+        prog.etapa("Entrando...", -1);
+        String ip = new Atualizador(getPastaJogo(), prog).ipServidor();
+        if (ip.isEmpty()) return "Falta o endereco do servidor. Reinstale o jogo.";
+        String resp;
+        try {
+            resp = Rede.auth(ip, login, senha);
+        }
+        catch (IOException e) {
+            return "Servidor fora do ar ou sem internet (" + e.getMessage() + ").";
+        }
+        if (resp.toUpperCase(Locale.ROOT).startsWith("OK")) return null;
+        return "Entrada recusada: " + resp;
+    }
+}
