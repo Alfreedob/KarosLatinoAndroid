@@ -59,7 +59,7 @@ jobs:
         run: |
           chmod +x gradlew
           sed -i '/^org.gradle.jvmargs/d' gradle.properties
-          echo "org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" >> gradle.properties
+          printf "\norg.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8\n" >> gradle.properties
           ./gradlew --no-daemon assembleRelease
           mkdir -p ../saida
           cp app/build/outputs/apk/release/*.apk "../saida/KarosLatino-1.0.${GITHUB_RUN_NUMBER}.apk"
