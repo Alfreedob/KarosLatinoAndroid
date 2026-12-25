@@ -275,7 +275,7 @@ public class Instalador {
             erro = a.atualizar();
             if (erro != null) return erro;
             a.ajustarAMo();
-            if (graficosLeves) graficosMinimos();
+            graficosMinimos();
             telaCheia();
             return null;
         }
@@ -293,20 +293,27 @@ public class Instalador {
         reg.setDwordValue("Software\\Karos", nome, valor);
     }
 
+    private static final String[] GRAFICOS = {"Bloom", "Specular", "Reflection", "Shadow", "RangeTerrain", "LodTerrain",
+        "ViewEffect", "RangeObj", "CharCount", "WarDefaultVisual"};
+
     /**
-     * "Graficos leves" marcado na tela de login: a cada JOGAR grava a qualidade mais baixa do proprio jogo.
-     * Atencao: no Karos o numero MAIOR e o mais leve. Os valores sao os do preset mais fraco do jogo (tier 4,
-     * AMo 0x421694): Reflection 0 e Shadow/RangeTerrain/LodTerrain/RangeObj/CharCount 2 (CharCount 2 = 20
-     * personagens na tela, 0 = sem limite). Bloom e Specular desligados (0).
+     * Graficos: o 1.0.13/1.0.14 gravaram valores que fizeram TODAS as letras piscarem (e o 1.0.13 ainda ao contrario:
+     * no Karos o numero maior e o mais leve). Ate descobrirmos qual opcao causa o pisca, o app NAO grava graficos:
+     * na 1a vez com esta versao apaga o que o app gravou e o jogo volta a usar a configuracao propria (como no 1.0.12).
+     * Valores do preset mais leve do jogo (tier 4, AMo 0x421694), para quando voltar: Reflection 0 e
+     * Shadow/RangeTerrain/LodTerrain/RangeObj/CharCount 2.
      */
     private void graficosMinimos() {
+        File marca = new File(getPastaJogo(), "gmxp-cfg/graficos_padrao.txt");
+        if (marca.isFile()) return;
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            karos(reg, "Reflection", 0);
-            for (String n : new String[]{"Shadow", "RangeTerrain", "LodTerrain", "RangeObj", "CharCount"}) karos(reg, n, 2);
-            karos(reg, "Bloom", 0);
-            karos(reg, "Specular", 0);
+            for (String n : GRAFICOS) {
+                reg.removeValue("Software\\Wow6432Node\\Karos", n);
+                reg.removeValue("Software\\Karos", n);
+            }
         }
+        FileUtils.writeString(marca, "graficos voltaram para o padrao do jogo (1.0.15)\n");
     }
 
     /**
