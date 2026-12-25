@@ -284,14 +284,22 @@ public class Instalador {
         }
     }
 
-    /** "Graficos leves" marcado na tela de login: a cada JOGAR grava os graficos no minimo (HKCU\Software\Karos). */
+    /**
+     * O AMo.exe e 32 bits: no Wine do Winlator a chave HKCU\Software dele e redirecionada para
+     * HKCU\Software\Wow6432Node (por isso so gravar em Software\Karos nao fazia efeito). Grava nas duas.
+     */
+    private static void karos(WineRegistryEditor reg, String nome, int valor) {
+        reg.setDwordValue("Software\\Wow6432Node\\Karos", nome, valor);
+        reg.setDwordValue("Software\\Karos", nome, valor);
+    }
+
+    /** "Graficos leves" marcado na tela de login: a cada JOGAR grava os graficos no minimo. */
     private void graficosMinimos() {
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
-        String chave = "Software\\Karos";
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
             for (String n : new String[]{"Shadow", "Reflection", "Specular", "Bloom", "ViewEffect", "LodTerrain",
                     "RangeTerrain", "RangeObj", "CharCount", "WarDefaultVisual"}) {
-                reg.setDwordValue(chave, n, 0);
+                karos(reg, n, 0);
             }
         }
     }
@@ -308,10 +316,10 @@ public class Instalador {
         container.saveData();
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            reg.setDwordValue("Software\\Karos", "FullScreen", 1);
-            reg.setDwordValue("Software\\Karos", "WinSize", 0);
-            reg.setDwordValue("Software\\Karos", "WinSizeWidth", 1024);
-            reg.setDwordValue("Software\\Karos", "WinSizeHeight", 768);
+            karos(reg, "FullScreen", 1);
+            karos(reg, "WinSize", 0);
+            karos(reg, "WinSizeWidth", 1024);
+            karos(reg, "WinSizeHeight", 768);
         }
         FileUtils.writeString(marca, "tela cheia 1024x768 (container 1024x768)\n");
     }

@@ -4,6 +4,14 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publicar:
+        description: 'Publicar este APK para os jogadores (release "app")'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
 
 jobs:
   apk:
@@ -70,3 +78,17 @@ jobs:
           name: KarosLatino-1.0.${{ github.run_number }}
           path: saida/*.apk
           retention-days: 30
+
+      # Publica na release "app" (os celulares avisam a nova versao e se atualizam).
+      # So quando a mudanca tem [publicar] na mensagem, ou no "Run workflow" com a caixa marcada.
+      - name: Publicar para os jogadores
+        if: ${{ inputs.publicar || contains(github.event.head_commit.message, '[publicar]') }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view app >/dev/null 2>&1 || gh release create app --title "KarosLatino para Android" --notes "App do Karos Latino para Android."
+          gh release upload app saida/*.apk --clobber
+          novo="$(basename saida/*.apk)"
+          for velho in $(gh release view app --json assets --jq '.assets[].name' | grep -i '\.apk$'); do
+            if [ "$velho" != "$novo" ]; then gh release delete-asset app "$velho" -y; fi
+          done
