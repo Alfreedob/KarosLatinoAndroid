@@ -377,10 +377,11 @@ public class Atualizador {
     private static final String LOJA_ORIGINAL = "bb429c000053e8497201008bf885ffeb2c";
 
     // laco de mensagens (0x6a1368): sempre PeekMessage, sempre desenha, sem Sleep(100) de "inativo"
-    // + 0x24f542: o jogo forcava a qualidade 4 (graficos altos) em um evento (0x64f54c); no celular nunca forca
-    private static final long[] ATIVO_OFFSETS = {0x2a1371, 0x2a13dd, 0x2a13cd, 0x24f542};
-    private static final String[] ATIVO_ANTIGO = {"740a", "741a", "7408", "745a"};
-    private static final String[] ATIVO_NOVO = {"9090", "9090", "eb08", "eb5a"};
+    private static final long[] ATIVO_OFFSETS = {0x2a1371, 0x2a13dd, 0x2a13cd};
+    private static final String[] ATIVO_ANTIGO = {"740a", "741a", "7408"};
+    private static final String[] ATIVO_NOVO = {"9090", "9090", "eb08"};
+    // 1.0.12/1.0.13 trocavam 0x24f542 (745a -> eb5a) achando que o tier 4 era o grafico alto; e o MAIS LEVE. Desfaz.
+    private static final long DESFAZ_OFFSET = 0x24f542;
 
     public void ajustarAMo() throws IOException {
         File exe = arquivo("AMo.exe");
@@ -402,6 +403,11 @@ public class Atualizador {
                     f.seek(ATIVO_OFFSETS[k]);
                     f.write(hex(ATIVO_NOVO[k]));
                 }
+            }
+            byte[] b = lerEm(f, DESFAZ_OFFSET, 2);
+            if (b != null && igual(b, 0, hex("eb5a"))) {
+                f.seek(DESFAZ_OFFSET);
+                f.write(hex("745a"));
             }
         }
     }

@@ -293,14 +293,19 @@ public class Instalador {
         reg.setDwordValue("Software\\Karos", nome, valor);
     }
 
-    /** "Graficos leves" marcado na tela de login: a cada JOGAR grava os graficos no minimo. */
+    /**
+     * "Graficos leves" marcado na tela de login: a cada JOGAR grava a qualidade mais baixa do proprio jogo.
+     * Atencao: no Karos o numero MAIOR e o mais leve. Os valores sao os do preset mais fraco do jogo (tier 4,
+     * AMo 0x421694): Reflection 0 e Shadow/RangeTerrain/LodTerrain/RangeObj/CharCount 2 (CharCount 2 = 20
+     * personagens na tela, 0 = sem limite). Bloom e Specular desligados (0).
+     */
     private void graficosMinimos() {
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            for (String n : new String[]{"Shadow", "Reflection", "Specular", "Bloom", "ViewEffect", "LodTerrain",
-                    "RangeTerrain", "RangeObj", "CharCount", "WarDefaultVisual"}) {
-                karos(reg, n, 0);
-            }
+            karos(reg, "Reflection", 0);
+            for (String n : new String[]{"Shadow", "RangeTerrain", "LodTerrain", "RangeObj", "CharCount"}) karos(reg, n, 2);
+            karos(reg, "Bloom", 0);
+            karos(reg, "Specular", 0);
         }
     }
 
