@@ -86,6 +86,10 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         }
 
         bJogar.setOnClickListener(v -> jogar());
+        bJogar.setOnLongClickListener(v -> {
+            restaurarConfiguracoes();
+            return true;
+        });
         findViewById(R.id.KSite).setOnClickListener(v -> abrirSite());
         findViewById(R.id.KCriarConta).setOnClickListener(v -> criarConta());
         montarIdiomas();
@@ -235,6 +239,25 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     private String idiomaEscolhido() {
         int i = sIdioma.getSelectedItemPosition();
         return i >= 0 && i < codigosIdioma.size() ? codigosIdioma.get(i) : null;
+    }
+
+    /** Toque longo em JOGAR: zera a configuracao do jogo (graficos, tela, som) para o padrao. */
+    private void restaurarConfiguracoes() {
+        if (!pronto || ocupado) return;
+        new AlertDialog.Builder(this)
+            .setTitle("Restaurar configuracoes")
+            .setMessage("Voltar as configuracoes do jogo (graficos, tela e som) para o padrao? Use se o jogo nao abrir ou ficar com defeito na imagem.")
+            .setPositiveButton("RESTAURAR", (d, w) -> fila.execute(() -> {
+                try {
+                    instalador.limparRegistro();
+                    etapa("Configuracoes restauradas. Toque em JOGAR.", -2);
+                }
+                catch (Exception e) {
+                    etapa("Nao consegui restaurar: " + e.getMessage(), -2);
+                }
+            }))
+            .setNegativeButton("Cancelar", null)
+            .show();
     }
 
     // ------------------------------------------------------------------ atualizacao do app

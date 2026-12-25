@@ -293,27 +293,28 @@ public class Instalador {
         reg.setDwordValue("Software\\Karos", nome, valor);
     }
 
-    private static final String[] GRAFICOS = {"Bloom", "Specular", "Reflection", "Shadow", "RangeTerrain", "LodTerrain",
-        "ViewEffect", "RangeObj", "CharCount", "WarDefaultVisual"};
-
     /**
-     * Graficos: o 1.0.13/1.0.14 gravaram valores que fizeram TODAS as letras piscarem (e o 1.0.13 ainda ao contrario:
-     * no Karos o numero maior e o mais leve). Ate descobrirmos qual opcao causa o pisca, o app NAO grava graficos:
-     * na 1a vez com esta versao apaga o que o app gravou e o jogo volta a usar a configuracao propria (como no 1.0.12).
+     * Graficos: o 1.0.13/1.0.14 gravaram valores que fizeram as letras piscarem e depois o jogo parou de abrir.
+     * Ate acharmos a causa, o app NAO grava graficos. Na 1a vez com o 1.0.16 (ou ao "Restaurar configuracoes"),
+     * apaga TODA a configuracao do jogo no registro (Software\Karos e Software\Wow6432Node\Karos) e grava so a tela
+     * (1024x768 em tela cheia): o jogo recria o resto com o proprio padrao, como numa instalacao nova.
      * Valores do preset mais leve do jogo (tier 4, AMo 0x421694), para quando voltar: Reflection 0 e
      * Shadow/RangeTerrain/LodTerrain/RangeObj/CharCount 2.
      */
     private void graficosMinimos() {
-        File marca = new File(getPastaJogo(), "gmxp-cfg/graficos_padrao.txt");
+        File marca = new File(getPastaJogo(), "gmxp-cfg/registro_limpo_1016.txt");
         if (marca.isFile()) return;
+        limparRegistro();
+        FileUtils.writeString(marca, "configuracao do jogo zerada pelo app\n");
+    }
+
+    public void limparRegistro() {
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
-            for (String n : GRAFICOS) {
-                reg.removeValue("Software\\Wow6432Node\\Karos", n);
-                reg.removeValue("Software\\Karos", n);
-            }
+            reg.removeKey("Software\\Wow6432Node\\Karos", true);
+            reg.removeKey("Software\\Karos", true);
         }
-        FileUtils.writeString(marca, "graficos voltaram para o padrao do jogo (1.0.15)\n");
+        new File(getPastaJogo(), "gmxp-cfg/tela_celular3.txt").delete();      // grava a tela de novo
     }
 
     /**
