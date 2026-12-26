@@ -119,12 +119,22 @@ public final class Rede {
         finally { c.disconnect(); }
     }
 
+    /**
+     * AUTH2 (login com token): o servidor responde "OK <role> <token>" e o token vai como 2o argumento do AMo.exe.
+     * A conta e escolhida pelo token, nao pelo IP. Servidor antigo responde so "OK": ai faz o AUTH antigo.
+     */
     public static String auth(String ip, String login, String senha) throws IOException {
+        String r = linha(ip, "AUTH2 " + login + " " + senha);
+        if (r.equalsIgnoreCase("OK")) r = linha(ip, "AUTH " + login + " " + senha);
+        return r;
+    }
+
+    private static String linha(String ip, String comando) throws IOException {
         try (Socket s = new Socket()) {
             s.connect(new InetSocketAddress(ip, 10200), 6000);
             s.setSoTimeout(6000);
             OutputStream out = s.getOutputStream();
-            out.write(("AUTH " + login + " " + senha + "\n").getBytes(StandardCharsets.UTF_8));
+            out.write((comando + "\n").getBytes(StandardCharsets.UTF_8));
             out.flush();
             byte[] buf = new byte[256];
             int n = s.getInputStream().read(buf);

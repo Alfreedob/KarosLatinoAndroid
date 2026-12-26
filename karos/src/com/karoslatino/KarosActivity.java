@@ -204,7 +204,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         }
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", c.id);
-        intent.putExtra("exec_path", instalador.getPastaJogo().getPath() + "/AMo.exe alpha Test");
+        intent.putExtra("exec_path", instalador.getPastaJogo().getPath() + "/AMo.exe " + instalador.argumentosJogo());
         startActivity(intent);
     }
 

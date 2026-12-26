@@ -42,6 +42,14 @@ public class Instalador {
     private final AppCompatActivity act;
     private final Progresso prog;
     private Container container;
+    private String token;          // token de entrada do ultimo AUTH2 (vai como 2o argumento do AMo.exe)
+
+    /** Argumentos do jogo: "alpha <token>" (servidor antigo: "alpha Test"). Cada token serve para uma entrada. */
+    public String argumentosJogo() {
+        String t = token;
+        token = null;
+        return "alpha " + (t != null ? t : "Test");
+    }
 
     public Instalador(AppCompatActivity act, Progresso prog) {
         this.act = act;
@@ -277,6 +285,7 @@ public class Instalador {
             a.ajustarAMo();
             graficosMinimos();
             telaCheia();
+            videoPadrao();
             return null;
         }
         catch (Throwable t) {
@@ -337,6 +346,22 @@ public class Instalador {
         FileUtils.writeString(marca, "tela cheia 1024x768 (container 1024x768)\n");
     }
 
+    /**
+     * Video do Winlator sempre no padrao que funcionou (DXVK + Vortek, Present Mode Mailbox), a cada JOGAR: nos testes
+     * WineD3D/Turnip/Immediate deram pisca ou travamento, e um ajuste esquecido no menu do Winlator nao deve ficar.
+     */
+    private void videoPadrao() {
+        String driver = com.winlator.container.GraphicsDrivers.DEFAULT_VULKAN_DRIVER + "," + com.winlator.container.GraphicsDrivers.DEFAULT_OPENGL_DRIVER;
+        boolean mudou = !driver.equals(container.getGraphicsDriver()) || !Container.DEFAULT_DXWRAPPER.equals(container.getDXWrapper())
+            || !container.getGraphicsDriverConfig().isEmpty() || !container.getDXWrapperConfig().isEmpty();
+        if (!mudou) return;
+        container.setGraphicsDriver(driver);
+        container.setDXWrapper(Container.DEFAULT_DXWRAPPER);
+        container.setGraphicsDriverConfig("");
+        container.setDXWrapperConfig("");
+        container.saveData();
+    }
+
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
 
     /** Cadastro pela mesma API do site (api.php?p=register). */
@@ -367,7 +392,11 @@ public class Instalador {
         catch (IOException e) {
             return "Servidor fora do ar ou sem internet (" + e.getMessage() + ").";
         }
-        if (resp.toUpperCase(Locale.ROOT).startsWith("OK")) return null;
+        if (resp.toUpperCase(Locale.ROOT).startsWith("OK")) {
+            String[] p = resp.trim().split("\\s+");
+            token = p.length >= 3 && p[2].matches("[a-z0-9]{8,16}") ? p[2] : null;
+            return null;
+        }
         return "Entrada recusada: " + resp;
     }
 }
