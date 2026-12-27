@@ -383,6 +383,47 @@ public class Atualizador {
     // 1.0.12/1.0.13 trocavam 0x24f542 (745a -> eb5a) achando que o tier 4 era o grafico alto; e o MAIS LEVE. Desfaz.
     private static final long DESFAZ_OFFSET = 0x24f542;
 
+    /**
+     * Teste da piscada (27.12): as letras que piscam sao as de #.DrawType 1.DRAW_TYPE_SHADOW (texto com sombra) nos
+     * .Sct da interface. ligar=true troca por 0.DRAW_TYPE_NORMAL (mesmo tamanho) e guarda o original em .sombra;
+     * ligar=false devolve o original.
+     */
+    public void semSombra(boolean ligar) throws IOException {
+        File pasta = arquivo("ResUnpak/Interface/IE_Script");
+        if (pasta.isDirectory()) semSombra(pasta, ligar);
+    }
+
+    private void semSombra(File pasta, boolean ligar) throws IOException {
+        File[] fs = pasta.listFiles();
+        if (fs == null) return;
+        byte[] de = "1.DRAW_TYPE_SHADOW".getBytes("US-ASCII"), para = "0.DRAW_TYPE_NORMAL".getBytes("US-ASCII");
+        for (File f : fs) {
+            if (f.isDirectory()) { semSombra(f, ligar); continue; }
+            if (!f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".sct")) continue;
+            File orig = new File(f.getPath() + ".sombra");
+            if (!ligar) {
+                if (orig.isFile()) {
+                    java.nio.file.Files.copy(orig.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    orig.delete();
+                }
+                continue;
+            }
+            byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+            boolean mudou = false;
+            for (int i = 0; i + de.length <= b.length; i++) {
+                if (b[i] != de[0]) continue;
+                boolean ok = true;
+                for (int k = 1; k < de.length && ok; k++) ok = b[i + k] == de[k];
+                if (!ok) continue;
+                System.arraycopy(para, 0, b, i, para.length);
+                mudou = true;
+            }
+            if (!mudou) continue;
+            java.nio.file.Files.copy(f.toPath(), orig.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);   // f ainda e o original
+            java.nio.file.Files.write(f.toPath(), b);
+        }
+    }
+
     public void ajustarAMo() throws IOException {
         File exe = arquivo("AMo.exe");
         if (!exe.isFile()) return;

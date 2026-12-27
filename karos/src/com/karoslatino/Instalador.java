@@ -283,6 +283,7 @@ public class Instalador {
             erro = a.atualizar();
             if (erro != null) return erro;
             a.ajustarAMo();
+            a.semSombra(act.getSharedPreferences("karos", android.content.Context.MODE_PRIVATE).getInt("video_modo", 0) == 7);
             graficosMinimos();
             telaCheia(preencher);
             videoPadrao();
@@ -422,6 +423,7 @@ public class Instalador {
         "E - DXVK",
         "F - A + fonte do proprio jogo (D3DX9 nativo)",
         "G - E + fonte do proprio jogo (D3DX9 nativo)",
+        "H - A + letras sem sombra",
     };
 
     /** Aplica o modo escolhido quando ele muda (pref video_modo, 0..4). */
