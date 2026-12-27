@@ -403,14 +403,14 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         painelLogin.setVisibility(View.VISIBLE);
     }
 
-    /** pct: 0..100 = barra; -1 = barra girando; -2 = sem barra. Pode ser chamado de qualquer thread. */
-    @Override
     /** "Pronto para jogar." + o tempo da ultima abertura do jogo (Carregando). */
     private String textoPronto() {
         String t = prefs.getString("tempos", "");
         return t.isEmpty() ? "Pronto para jogar." : "Pronto para jogar.\nUltima abertura: " + t;
     }
 
+    /** pct: 0..100 = barra; -1 = barra girando; -2 = sem barra. Pode ser chamado de qualquer thread. */
+    @Override
     public void etapa(final String texto, final int pct) {
         runOnUiThread(() -> {
             tStatus.setText(texto);
