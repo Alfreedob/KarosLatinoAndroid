@@ -80,7 +80,8 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
 
         eLogin.setText(prefs.getString("login", ""));
         cLembrar.setChecked(prefs.getBoolean("lembrar", false));
-        cLeves.setChecked(prefs.getBoolean("leves", true));
+        cLeves.setChecked(prefs.getBoolean("preencher", true));
+        cLeves.setText("Preencher a tela toda (" + Instalador.tamanhoTela(this, true) + ")");
         if (cLembrar.isChecked()) {
             String s = Cofre.abrir(this, prefs.getString("senha", ""));
             if (s != null) eSenha.setText(s);
@@ -175,7 +176,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
 
         final String idioma = idiomaEscolhido();
         final boolean leves = cLeves.isChecked();
-        prefs.edit().putString("idioma", idioma).putBoolean("leves", leves).apply();
+        prefs.edit().putString("idioma", idioma).putBoolean("preencher", leves).apply();
         ocupado = true;
         bJogar.setEnabled(false);
         tClique = System.currentTimeMillis();
@@ -406,7 +407,18 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     /** "Pronto para jogar." + o tempo da ultima abertura do jogo (Carregando). */
     private String textoPronto() {
         String t = prefs.getString("tempos", "");
-        return t.isEmpty() ? "Pronto para jogar." : "Pronto para jogar.\nUltima abertura: " + t;
+        if (t.isEmpty()) return "Pronto para jogar.";
+        // curto, para caber no cartao: so total, carga e o detalhe da carga
+        String curto = t;
+        int a = t.indexOf("carga "), b = t.indexOf("total ");
+        if (a >= 0 && b >= 0) {
+            int fa = t.indexOf('|', a), fb = t.indexOf(' ', b + 6);
+            String carga = t.substring(a, fa > a ? fa : t.length()).trim();
+            String total = t.substring(b, fb > b ? fb : t.length()).trim();
+            int n = t.indexOf('\n');
+            curto = total + " | " + carga + (n >= 0 ? t.substring(n) : "");
+        }
+        return "Pronto para jogar.\nUltima abertura: " + curto;
     }
 
     /** pct: 0..100 = barra; -1 = barra girando; -2 = sem barra. Pode ser chamado de qualquer thread. */

@@ -87,8 +87,10 @@
             android:id="@+id/KLeves"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:visibility="gone"
-            android:text="Graficos leves" />
+            android:buttonTint="#C8963C"
+            android:text="Preencher a tela toda"
+            android:textColor="#CCF0E6D2"
+            android:textSize="13sp" />
 
         <Button
             android:id="@+id/KJogar"

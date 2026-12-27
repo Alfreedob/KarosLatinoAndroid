@@ -275,7 +275,7 @@ public class Instalador {
 
     public Atualizador atualizador() { return new Atualizador(getPastaJogo(), prog); }
 
-    public String atualizarJogo(String idioma, boolean graficosLeves) {
+    public String atualizarJogo(String idioma, boolean preencher) {
         try {
             Atualizador a = new Atualizador(getPastaJogo(), prog);
             String erro = idioma != null ? a.trocarIdioma(idioma) : null;
@@ -284,7 +284,7 @@ public class Instalador {
             if (erro != null) return erro;
             a.ajustarAMo();
             graficosMinimos();
-            telaCheia();
+            telaCheia(preencher);
             videoPadrao();
             cacheTraducao();
             return null;
@@ -332,19 +332,44 @@ public class Instalador {
      * modo tela cheia do jogo funciona (janela sem barra de titulo, estilo 0x90000000 em 0x4238fa). No celular sobra
      * faixa preta dos lados (4:3). Uma vez so (marca tela_celular3.txt); depois o jogador muda no menu do jogo.
      */
-    private void telaCheia() {
-        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular3.txt");
-        if (marca.isFile()) return;
-        container.setScreenSize("1024x768");
+    /**
+     * Tamanho do jogo: altura 768 (a interface do Karos foi feita para 768 de altura) e largura no formato da tela do
+     * celular, para preencher tudo sem barras nem esticar (ex.: 2400x1080 -> 1706x768). preencher=false -> 1024x768.
+     */
+    public static String tamanhoTela(android.app.Activity act, boolean preencher) {
+        if (!preencher) return "1024x768";
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        act.getWindowManager().getDefaultDisplay().getRealMetrics(m);
+        int w = Math.max(m.widthPixels, m.heightPixels), h = Math.min(m.widthPixels, m.heightPixels);
+        if (w <= 0 || h <= 0) return "1024x768";
+        int largura = Math.round(768f * w / h);
+        largura -= largura % 2;
+        largura = Math.max(1024, Math.min(largura, 2048));
+        return largura + "x768";
+    }
+
+    /**
+     * Tela cheia de verdade no tamanho escolhido: a tela do Wine (container) e o jogo ficam do MESMO tamanho, e o jogo
+     * em FullScreen. No AMo, WinSize 0..7 sao tamanhos fixos (0 = 1024x768, 1 = 1280x800 ... 7 = 1920x1200, tabela em
+     * 0x420bf7); acima de 7 ele usa WinSizeWidth/WinSizeHeight -> 8 = tamanho livre. Refeito quando o tamanho muda.
+     */
+    private void telaCheia(boolean preencher) {
+        String tam = tamanhoTela(act, preencher);
+        File marca = new File(getPastaJogo(), "gmxp-cfg/tela_celular4.txt");
+        String feito = marca.isFile() ? String.valueOf(FileUtils.readString(marca)).trim() : "";
+        if (feito.equals(tam) && tam.equals(container.getScreenSize())) return;
+        int x = tam.indexOf('x');
+        int w = Integer.parseInt(tam.substring(0, x)), h = Integer.parseInt(tam.substring(x + 1));
+        container.setScreenSize(tam);
         container.saveData();
         File userReg = new File(container.getRootDir(), ".wine/user.reg");
         try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
             karos(reg, "FullScreen", 1);
-            karos(reg, "WinSize", 0);
-            karos(reg, "WinSizeWidth", 1024);
-            karos(reg, "WinSizeHeight", 768);
+            karos(reg, "WinSize", w == 1024 && h == 768 ? 0 : 8);
+            karos(reg, "WinSizeWidth", w);
+            karos(reg, "WinSizeHeight", h);
         }
-        FileUtils.writeString(marca, "tela cheia 1024x768 (container 1024x768)\n");
+        FileUtils.writeString(marca, tam);
     }
 
     /**
