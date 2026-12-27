@@ -251,8 +251,25 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     }
 
     /** Toque longo em JOGAR: zera a configuracao do jogo (graficos, tela, som) para o padrao. */
+    /** Toque longo em JOGAR: modo de video (testes) ou restaurar configuracoes. */
     private void restaurarConfiguracoes() {
         if (!pronto || ocupado) return;
+        int atual = prefs.getInt("video_modo", 0);
+        String[] itens = new String[Instalador.MODOS.length + 1];
+        for (int i = 0; i < Instalador.MODOS.length; i++) itens[i] = (i == atual ? "> " : "   ") + Instalador.MODOS[i];
+        itens[itens.length - 1] = "Restaurar configuracoes do jogo";
+        new AlertDialog.Builder(this)
+            .setTitle("Modo de video (atual: " + Instalador.MODOS[atual].substring(0, 1) + ")")
+            .setItems(itens, (d, w) -> {
+                if (w < Instalador.MODOS.length) {
+                    prefs.edit().putInt("video_modo", w).apply();
+                    etapa("Modo de video " + Instalador.MODOS[w] + ". Toque em JOGAR.", -2);
+                } else restaurarDeVez();
+            })
+            .show();
+    }
+
+    private void restaurarDeVez() {
         new AlertDialog.Builder(this)
             .setTitle("Restaurar configuracoes")
             .setMessage("Voltar as configuracoes do jogo (graficos, tela e som) para o padrao? Use se o jogo nao abrir ou ficar com defeito na imagem.")

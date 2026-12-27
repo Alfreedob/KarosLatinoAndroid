@@ -286,6 +286,7 @@ public class Instalador {
             graficosMinimos();
             telaCheia(preencher);
             videoPadrao();
+            modoVideo();
             cacheTraducao();
             return null;
         }
@@ -408,6 +409,53 @@ public class Instalador {
         container.setDXWrapperConfig("");
         container.saveData();
         p.edit().putInt("video_versao", VIDEO_VERSAO).apply();
+    }
+
+    /** Modos de video para teste (toque longo em JOGAR). As letras do jogo sao desenhadas pelo GDI (CreateFontA,
+     *  ExtTextOutA numa DIB, GetDIBits) e copiadas para texturas do D3D9: no mapa ha muito texto mudando (nomes,
+     *  chat, dano) e e ai que pisca/pesa. Cada modo muda uma coisa para achar a causa. */
+    public static final String[] MODOS = {
+        "A - Padrao (WineD3D)",
+        "B - WineD3D sem CSMT (envio sincrono)",
+        "C - B + letras sem suavizacao",
+        "D - WineD3D com renderizador Vulkan",
+        "E - DXVK",
+    };
+
+    /** Aplica o modo escolhido quando ele muda (pref video_modo, 0..4). */
+    private void modoVideo() {
+        android.content.SharedPreferences p = act.getSharedPreferences("karos", android.content.Context.MODE_PRIVATE);
+        int modo = p.getInt("video_modo", 0);
+        if (p.getInt("video_modo_feito", -1) == modo) return;
+        switch (modo) {
+            case 1: case 2:
+                container.setDXWrapper(com.winlator.container.DXWrappers.WINED3D);
+                container.setDXWrapperConfig("csmt=0");
+                break;
+            case 3:
+                container.setDXWrapper(com.winlator.container.DXWrappers.WINED3D);
+                container.setDXWrapperConfig("renderer=vulkan");
+                break;
+            case 4:
+                container.setDXWrapper(com.winlator.container.DXWrappers.DXVK);
+                container.setDXWrapperConfig("");
+                break;
+            default:
+                container.setDXWrapper(com.winlator.container.DXWrappers.WINED3D);
+                container.setDXWrapperConfig("");
+        }
+        container.saveData();
+        File userReg = new File(container.getRootDir(), ".wine/user.reg");
+        try (WineRegistryEditor reg = new WineRegistryEditor(userReg)) {
+            if (modo == 2) {
+                reg.setStringValue("Control Panel\\Desktop", "FontSmoothing", "0");
+                reg.setDwordValue("Control Panel\\Desktop", "FontSmoothingType", 0);
+            } else {                                   // volta ao padrao do Wine
+                reg.removeValue("Control Panel\\Desktop", "FontSmoothing");
+                reg.removeValue("Control Panel\\Desktop", "FontSmoothingType");
+            }
+        }
+        p.edit().putInt("video_modo_feito", modo).apply();
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)
