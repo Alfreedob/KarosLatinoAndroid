@@ -286,6 +286,7 @@ public class Instalador {
             graficosMinimos();
             telaCheia();
             videoPadrao();
+            cacheTraducao();
             return null;
         }
         catch (Throwable t) {
@@ -350,6 +351,20 @@ public class Instalador {
      * Video do Winlator sempre no padrao que funcionou (DXVK + Vortek, Present Mode Mailbox), a cada JOGAR: nos testes
      * WineD3D/Turnip/Immediate deram pisca ou travamento, e um ajuste esquecido no menu do Winlator nao deve ficar.
      */
+    /**
+     * Box64 DynaCache: guarda no celular o codigo ja traduzido (x86 -> ARM). No box64 do Winlator o padrao e so LER o
+     * cache (2) e nunca grava; com 1 ele grava na 1a abertura e as proximas pulam boa parte da traducao (26.12: a
+     * carga do jogo levava ~105 s, o resto da abertura ~10 s). Limite de 1 GB.
+     */
+    private void cacheTraducao() {
+        com.winlator.core.EnvVars ev = new com.winlator.core.EnvVars(container.getEnvVars());
+        if ("1".equals(ev.get("BOX64_DYNACACHE")) && "1024".equals(ev.get("BOX64_DYNACACHE_LIMIT"))) return;
+        ev.put("BOX64_DYNACACHE", "1");
+        ev.put("BOX64_DYNACACHE_LIMIT", "1024");
+        container.setEnvVars(ev.toString());
+        container.saveData();
+    }
+
     /** Versao do padrao de video: subir quando mudar o padrao, para aplicar uma vez em todos os celulares. */
     private static final int VIDEO_VERSAO = 2;
 
