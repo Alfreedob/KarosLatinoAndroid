@@ -72,7 +72,10 @@ public final class Carregando {
     /** Chamado no setupXEnvironment, logo antes de ligar o Wine. */
     public static void wine() {
         Carregando c = atual;
-        if (c != null && c.tWine == 0) c.tWine = System.currentTimeMillis();
+        if (c != null && c.tWine == 0) {
+            c.tWine = System.currentTimeMillis();
+            c.guardar();
+        }
     }
 
     private void montar(int raizId) {
@@ -113,11 +116,15 @@ public final class Carregando {
     private void janela(Window w) {
         if (fim) return;
         String classe = w.getClassName();
-        if (tJanela == 0 && classe != null && !classe.isEmpty()) tJanela = System.currentTimeMillis();
+        if (tJanela == 0 && classe != null && !classe.isEmpty()) {
+            tJanela = System.currentTimeMillis();
+            guardar();
+        }
         if (janelaJogo == null && classe != null && classe.toLowerCase(Locale.ROOT).contains("amo")
                 && w.getWidth() >= 320 && w.getHeight() >= 240) {
             tJogo = System.currentTimeMillis();
             janelaJogo = w;
+            guardar();
         }
     }
 
@@ -157,11 +164,11 @@ public final class Carregando {
         return (a == 0 || b == 0 || b < a) ? "?" : String.format(Locale.ROOT, "%.1f", (b - a) / 1000.0);
     }
 
-    private void guardar() {
+    private synchronized void guardar() {
         long fimT = tQuadro != 0 ? tQuadro : System.currentTimeMillis();
         String t = "app " + seg(tClique, tAbrir) + "s | tela " + seg(tCriar, tWine) + "s | windows " + seg(tWine, tJanela)
             + "s | jogo " + seg(tJanela, tJogo) + "s | carga " + seg(tJogo, tQuadro) + "s | total " + seg(tClique, fimT) + "s";
-        if (tQuadro == 0) t += " (janela do jogo nao reconhecida)";
-        prefs.edit().putString("tempos", t).apply();
+        if (tQuadro == 0) t += fim ? " (janela do jogo nao reconhecida)" : " (jogo fechado antes de terminar)";
+        prefs.edit().putString("tempos", t).commit();
     }
 }

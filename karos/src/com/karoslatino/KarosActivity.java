@@ -147,7 +147,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
                 pronto = true;
                 montarIdiomas();
                 bJogar.setText("JOGAR");
-                etapa("Pronto para jogar.", -2);
+                etapa(textoPronto(), -2);
                 mostrarLogin(true);
             });
         });
@@ -217,8 +217,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     protected void onResume() {
         super.onResume();
         if (pronto && !ocupado) {
-            String t = prefs.getString("tempos", "");
-            etapa(t.isEmpty() ? "Pronto para jogar." : "Pronto para jogar.\nUltima abertura: " + t, -2);
+            etapa(textoPronto(), -2);
         }
     }
 
@@ -406,6 +405,12 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
 
     /** pct: 0..100 = barra; -1 = barra girando; -2 = sem barra. Pode ser chamado de qualquer thread. */
     @Override
+    /** "Pronto para jogar." + o tempo da ultima abertura do jogo (Carregando). */
+    private String textoPronto() {
+        String t = prefs.getString("tempos", "");
+        return t.isEmpty() ? "Pronto para jogar." : "Pronto para jogar.\nUltima abertura: " + t;
+    }
+
     public void etapa(final String texto, final int pct) {
         runOnUiThread(() -> {
             tStatus.setText(texto);
