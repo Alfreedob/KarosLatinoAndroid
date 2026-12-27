@@ -420,6 +420,8 @@ public class Instalador {
         "C - B + letras sem suavizacao",
         "D - WineD3D com renderizador Vulkan",
         "E - DXVK",
+        "F - A + fonte do proprio jogo (D3DX9 nativo)",
+        "G - E + fonte do proprio jogo (D3DX9 nativo)",
     };
 
     /** Aplica o modo escolhido quando ele muda (pref video_modo, 0..4). */
@@ -436,7 +438,7 @@ public class Instalador {
                 container.setDXWrapper(com.winlator.container.DXWrappers.WINED3D);
                 container.setDXWrapperConfig("renderer=vulkan");
                 break;
-            case 4:
+            case 4: case 6:
                 container.setDXWrapper(com.winlator.container.DXWrappers.DXVK);
                 container.setDXWrapperConfig("");
                 break;
@@ -454,6 +456,10 @@ public class Instalador {
                 reg.removeValue("Control Panel\\Desktop", "FontSmoothing");
                 reg.removeValue("Control Panel\\Desktop", "FontSmoothingType");
             }
+            // As letras do jogo sao do ID3DXFont (D3DXCreateFontIndirectA, d3dx9_40). O Wine usa a copia DELE
+            // (builtin); o jogo traz a D3DX9_40.dll original da Microsoft na pasta. F/G mandam usar a original.
+            if (modo == 5 || modo == 6) reg.setStringValue("Software\\Wine\\DllOverrides", "d3dx9_40", "native,builtin");
+            else reg.removeValue("Software\\Wine\\DllOverrides", "d3dx9_40");
         }
         p.edit().putInt("video_modo_feito", modo).apply();
     }
