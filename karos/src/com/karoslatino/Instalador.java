@@ -350,16 +350,24 @@ public class Instalador {
      * Video do Winlator sempre no padrao que funcionou (DXVK + Vortek, Present Mode Mailbox), a cada JOGAR: nos testes
      * WineD3D/Turnip/Immediate deram pisca ou travamento, e um ajuste esquecido no menu do Winlator nao deve ficar.
      */
+    /** Versao do padrao de video: subir quando mudar o padrao, para aplicar uma vez em todos os celulares. */
+    private static final int VIDEO_VERSAO = 2;
+
+    /**
+     * Video do Winlator: WineD3D (com DXVK o jogo abria e travava em "o app nao esta respondendo" no celular do
+     * Alfredo, 26.12) + driver Vulkan padrao, sem configuracoes extras. Aplicado UMA vez por VIDEO_VERSAO; depois
+     * respeita o que o jogador mudar em configuracoes (antes forcava DXVK a cada JOGAR e desfazia a troca).
+     */
     private void videoPadrao() {
+        android.content.SharedPreferences p = act.getSharedPreferences("karos", android.content.Context.MODE_PRIVATE);
+        if (p.getInt("video_versao", 0) >= VIDEO_VERSAO) return;
         String driver = com.winlator.container.GraphicsDrivers.DEFAULT_VULKAN_DRIVER + "," + com.winlator.container.GraphicsDrivers.DEFAULT_OPENGL_DRIVER;
-        boolean mudou = !driver.equals(container.getGraphicsDriver()) || !Container.DEFAULT_DXWRAPPER.equals(container.getDXWrapper())
-            || !container.getGraphicsDriverConfig().isEmpty() || !container.getDXWrapperConfig().isEmpty();
-        if (!mudou) return;
         container.setGraphicsDriver(driver);
-        container.setDXWrapper(Container.DEFAULT_DXWRAPPER);
+        container.setDXWrapper(com.winlator.container.DXWrappers.WINED3D);
         container.setGraphicsDriverConfig("");
         container.setDXWrapperConfig("");
         container.saveData();
+        p.edit().putInt("video_versao", VIDEO_VERSAO).apply();
     }
 
     // ------------------------------------------------------------------ 5. AUTH (porta 10200)

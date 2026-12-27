@@ -56,6 +56,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
     private final ExecutorService fila = Executors.newSingleThreadExecutor();
     private Instalador instalador;
     private SharedPreferences prefs;
+    private long tClique;
     private boolean ocupado = false;
     private boolean pronto = false;
 
@@ -177,6 +178,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         prefs.edit().putString("idioma", idioma).putBoolean("leves", leves).apply();
         ocupado = true;
         bJogar.setEnabled(false);
+        tClique = System.currentTimeMillis();
         fila.execute(() -> {
             // Atualiza ANTES de autorizar: o servidor so guarda a autorizacao por pouco tempo.
             String erro = instalador.atualizarJogo(idioma, leves);
@@ -205,13 +207,19 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         Intent intent = new Intent(this, XServerDisplayActivity.class);
         intent.putExtra("container_id", c.id);
         intent.putExtra("exec_path", instalador.getPastaJogo().getPath() + "/AMo.exe " + instalador.argumentosJogo());
+        intent.putExtra("karos_jogo", true);                       // tela de carregamento (Carregando)
+        intent.putExtra("karos_t_clique", tClique);
+        intent.putExtra("karos_t_abrir", System.currentTimeMillis());
         startActivity(intent);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        if (pronto && !ocupado) etapa("Pronto para jogar.", -2);
+        if (pronto && !ocupado) {
+            String t = prefs.getString("tempos", "");
+            etapa(t.isEmpty() ? "Pronto para jogar." : "Pronto para jogar.\nUltima abertura: " + t, -2);
+        }
     }
 
     // ------------------------------------------------------------------ idioma

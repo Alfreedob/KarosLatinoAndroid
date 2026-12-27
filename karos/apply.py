@@ -131,6 +131,15 @@ def tela_jogo(main):
         'renderer.setForceWindowsFullscreen(shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1"));',
         'renderer.setForceWindowsFullscreen((shortcut != null && shortcut.getExtra("forceFullscreen", "0").equals("1")) || getIntent().getBooleanExtra("karos_tela_cheia", false));',
         'XServerDisplayActivity'))
+    # tela de carregamento do Karos por cima da tela preta + medicao do tempo (com.karoslatino.Carregando)
+    s = ler(p)
+    s = trocar_uma(s, '        setupUI();\n\n        Executors.newSingleThreadExecutor()',
+                   '        setupUI();\n        try { com.karoslatino.Carregando.mostrar(this, xServer, R.id.FLXServerDisplay); } catch (Throwable karosErro) { android.util.Log.e(\"Karos\", \"carregando\", karosErro); }\n\n        Executors.newSingleThreadExecutor()',
+                   'XServerDisplayActivity (Carregando.mostrar)')
+    s = trocar_uma(s, '        environment.startEnvironmentComponents();',
+                   '        try { com.karoslatino.Carregando.wine(); } catch (Throwable karosErro) { }\n        environment.startEnvironmentComponents();',
+                   'XServerDisplayActivity (Carregando.wine)')
+    gravar(p, s)
 
 
 def nome_app(res):
