@@ -282,8 +282,9 @@ public class Instalador {
             if (erro != null) return erro;
             erro = a.atualizar();
             if (erro != null) return erro;
-            a.ajustarAMo();
-            a.semSombra(act.getSharedPreferences("karos", android.content.Context.MODE_PRIVATE).getInt("video_modo", 0) == 7);
+            int modoV = act.getSharedPreferences("karos", android.content.Context.MODE_PRIVATE).getInt("video_modo", 0);
+            a.ajustarAMo(modoV != 8 && modoV != 9);        // I/J: laco original do AMo
+            a.semSombra(modoV == 7);
             graficosMinimos();
             telaCheia(preencher);
             videoPadrao();
@@ -424,6 +425,8 @@ public class Instalador {
         "F - A + fonte do proprio jogo (D3DX9 nativo)",
         "G - E + fonte do proprio jogo (D3DX9 nativo)",
         "H - A + letras sem sombra",
+        "I - A + laco ORIGINAL do jogo (pode travar sem tocar)",
+        "J - I + tela so redesenha quando muda (como no inicio)",
     };
 
     /** Aplica o modo escolhido quando ele muda (pref video_modo, 0..4). */

@@ -59,6 +59,11 @@ public final class Carregando {
     /** Chamado pelo XServerDisplayActivity (onCreate, depois do setupUI). */
     public static void mostrar(Activity act, XServer xServer, int raizId) {
         if (!act.getIntent().getBooleanExtra("karos_jogo", false)) return;
+        if (act.getIntent().getBooleanExtra("karos_render_sujo", false)) {
+            View v = act.findViewById(raizId);
+            android.opengl.GLSurfaceView gl = acharGL(v);
+            if (gl != null) gl.setRenderMode(android.opengl.GLSurfaceView.RENDERMODE_WHEN_DIRTY);
+        }
         Carregando c = new Carregando(act);
         atual = c;
         c.montar(raizId);
@@ -74,6 +79,18 @@ public final class Carregando {
             }
         });
         c.relogio();
+    }
+
+    private static android.opengl.GLSurfaceView acharGL(View v) {
+        if (v instanceof android.opengl.GLSurfaceView) return (android.opengl.GLSurfaceView) v;
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) {
+                android.opengl.GLSurfaceView r = acharGL(g.getChildAt(i));
+                if (r != null) return r;
+            }
+        }
+        return null;
     }
 
     /** Chamado no setupXEnvironment, logo antes de ligar o Wine. */

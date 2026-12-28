@@ -210,6 +210,7 @@ public class KarosActivity extends AppCompatActivity implements Instalador.Progr
         intent.putExtra("exec_path", instalador.getPastaJogo().getPath() + "/AMo.exe " + instalador.argumentosJogo());
         intent.putExtra("karos_jogo", true);                       // tela de carregamento (Carregando) e controles
         intent.putExtra("karos_pasta", instalador.getPastaJogo().getPath());
+        intent.putExtra("karos_render_sujo", prefs.getInt("video_modo", 0) == 9);   // modo J
         intent.putExtra("karos_t_clique", tClique);
         intent.putExtra("karos_t_abrir", System.currentTimeMillis());
         startActivity(intent);

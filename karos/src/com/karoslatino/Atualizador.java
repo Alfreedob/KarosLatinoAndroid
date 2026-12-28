@@ -425,6 +425,11 @@ public class Atualizador {
     }
 
     public void ajustarAMo() throws IOException {
+        ajustarAMo(true);
+    }
+
+    /** laco=false: devolve o laco de mensagens ORIGINAL do AMo (teste da piscada, modos I/J). */
+    public void ajustarAMo(boolean laco) throws IOException {
         File exe = arquivo("AMo.exe");
         if (!exe.isFile()) return;
         try (RandomAccessFile f = new RandomAccessFile(exe, "rw")) {
@@ -442,7 +447,7 @@ public class Atualizador {
             if (conhecido) {
                 for (int k = 0; k < ATIVO_OFFSETS.length; k++) {
                     f.seek(ATIVO_OFFSETS[k]);
-                    f.write(hex(ATIVO_NOVO[k]));
+                    f.write(hex(laco ? ATIVO_NOVO[k] : ATIVO_ANTIGO[k]));
                 }
             }
             byte[] b = lerEm(f, DESFAZ_OFFSET, 2);
