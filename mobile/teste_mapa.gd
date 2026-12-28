@@ -8,6 +8,58 @@ var ang := 0.0
 var fps: Label
 var anims := ["004_IDL1", "007_FMV1", "022_PAT1", "023_PAT2", "050_DMG1", "065_FTLS1"]
 var anim_i := 0
+var b_res: Button
+var b_chao: Button
+var b_anim: Button
+var b_fps: Button
+var resolucoes := [1.0, 0.75, 0.5]
+var res_i := 0
+var simples := false
+var limites := [0, 30, 60]
+var lim_i := 0
+var tam_nativo := Vector2i.ZERO
+
+func _botao(pai: Control, f: Callable) -> Button:
+	var b := Button.new()
+	b.add_theme_font_size_override("font_size", 20)
+	b.custom_minimum_size = Vector2(260, 56)
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(f)
+	pai.add_child(b)
+	return b
+
+func _trocar_res():
+	res_i = (res_i + 1) % resolucoes.size()
+	_aplicar()
+
+func _trocar_chao():
+	simples = not simples
+	_aplicar()
+
+func _trocar_anim():
+	anim_i = (anim_i + 1) % anims.size()
+	ap.play(anims[anim_i])
+	_aplicar()
+
+func _trocar_limite():
+	lim_i = (lim_i + 1) % limites.size()
+	_aplicar()
+
+func _aplicar():
+	var win := get_window()
+	if tam_nativo == Vector2i.ZERO:
+		tam_nativo = win.size
+	var r: float = resolucoes[res_i]
+	# o jogo desenha numa tela menor e o celular estica (bem mais leve para a placa de video)
+	win.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	win.content_scale_size = Vector2i(int(tam_nativo.x * r), int(tam_nativo.y * r))
+	bloco.usar_simples(simples)
+	Engine.max_fps = limites[lim_i]
+	b_res.text = "  Resolucao %d%%  " % int(r * 100)
+	b_chao.text = "  Chao: %s  " % ("simples" if simples else "8 camadas")
+	b_anim.text = "  Anim: %s  " % anims[anim_i]
+	b_fps.text = "  Limite: %s  " % ("livre" if limites[lim_i] == 0 else str(limites[lim_i]))
 
 func _ready():
 	bloco = preload("res://bloco_terreno.gd").new()
@@ -47,6 +99,16 @@ func _ready():
 	fps.add_theme_color_override("font_outline_color", Color.BLACK)
 	fps.add_theme_constant_override("outline_size", 6)
 	tela.add_child(fps)
+	# botoes do teste de desempenho
+	var caixa := VBoxContainer.new()
+	caixa.position = Vector2(12, 48)
+	caixa.add_theme_constant_override("separation", 12)
+	tela.add_child(caixa)
+	b_res = _botao(caixa, _trocar_res)
+	b_chao = _botao(caixa, _trocar_chao)
+	b_anim = _botao(caixa, _trocar_anim)
+	b_fps = _botao(caixa, _trocar_limite)
+	_aplicar()
 	if "--captura" in OS.get_cmdline_user_args():
 		_capturar()
 
@@ -57,16 +119,11 @@ func _camera(dist := 2.5, alt := 1.2):
 
 func _process(d):
 	if fps:
-		fps.text = "FPS: %d   (toque: troca a animacao)   %s" % [Engine.get_frames_per_second(), anims[anim_i]]
+		var r: float = resolucoes[res_i]
+		fps.text = "FPS: %d   |  tela %dx%d  |  %s" % [Engine.get_frames_per_second(), int(tam_nativo.x * r), int(tam_nativo.y * r), RenderingServer.get_video_adapter_name()]
 	if not "--captura" in OS.get_cmdline_user_args():
 		ang += d * 0.3
 		_camera()
-
-func _unhandled_input(e):
-	# toque na tela (ou clique) troca a animacao da aranha
-	if (e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed:
-		anim_i = (anim_i + 1) % anims.size()
-		ap.play(anims[anim_i])
 
 func _capturar():
 	var vistas := [[0.0, 2.5, 1.0], [2.0, 2.5, 1.0], [0.8, 40.0, 25.0], [3.5, 120.0, 90.0]]

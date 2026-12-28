@@ -23,8 +23,12 @@ func _ready():
 	mat.set_shader_parameter("rep_a", Vector4(reps[0], reps[1], reps[2], reps[3]))
 	mat.set_shader_parameter("rep_b", Vector4(reps[4], reps[5], reps[6], reps[7]))
 	mat.set_shader_parameter("n_camadas", cams.size())
-	for m in malha.find_children("*", "MeshInstance3D", true, false):
-		(m as MeshInstance3D).material_override = mat
+	mat_completo = mat
+	mat_simples = ShaderMaterial.new()
+	mat_simples.shader = load("res://terreno_simples.gdshader")
+	mat_simples.set_shader_parameter("cor", load(pasta + "/chao_simples.png"))
+	_malhas = malha.find_children("*", "MeshInstance3D", true, false)
+	usar_simples(false)
 	var f := FileAccess.open(pasta + "/alturas.bin", FileAccess.READ)
 	if f:
 		_alt = f.get_buffer(f.get_length()).to_float32_array()
@@ -32,6 +36,14 @@ func _ready():
 		push_error("alturas.bin nao encontrado em " + pasta)
 
 var _alt := PackedFloat32Array()
+var mat_completo: ShaderMaterial
+var mat_simples: ShaderMaterial
+var _malhas: Array = []
+
+## troca entre o chao completo (8 camadas no shader) e o simples (1 textura pre-misturada)
+func usar_simples(sim: bool):
+	for m in _malhas:
+		(m as MeshInstance3D).material_override = mat_simples if sim else mat_completo
 
 ## altura do chao (em metros do Godot) numa posicao local do bloco (unidades do jogo), com interpolacao
 func altura(x: float, z: float) -> float:
