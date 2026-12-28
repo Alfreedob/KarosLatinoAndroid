@@ -1,0 +1,81 @@
+extends Node3D
+# Etapa 0: bloco de Berneo (berneo65, onde fica a cidade) + a Aranha Pequena em cima do chao.
+var bloco
+var aranha: Node3D
+var ap: AnimationPlayer
+var cam: Camera3D
+var ang := 0.0
+var fps: Label
+var anims := ["004_IDL1", "007_FMV1", "022_PAT1", "023_PAT2", "050_DMG1", "065_FTLS1"]
+var anim_i := 0
+
+func _ready():
+	bloco = preload("res://bloco_terreno.gd").new()
+	add_child(bloco)
+	await get_tree().process_frame
+	# ponto de chegada do servidor em Berneo: x 9070, z 6500 -> dentro do bloco 65: (3950, 1380)
+	var lx := 3950.0
+	var lz := 1380.0
+	var y: float = bloco.altura(lx, lz)
+	aranha = (load("res://modelos/aranha.glb") as PackedScene).instantiate()
+	add_child(aranha)
+	aranha.scale = Vector3.ONE * 0.6 * 0.1
+	aranha.position = Vector3(lx * 0.1, y, -lz * 0.1)
+	ap = aranha.find_child("AnimationPlayer", true, false)
+	ap.play("004_IDL1")
+	cam = Camera3D.new()
+	cam.far = 2000
+	add_child(cam)
+	var luz := DirectionalLight3D.new()
+	luz.rotation_degrees = Vector3(-55, 35, 0)
+	add_child(luz)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.62, 0.76, 0.9)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.7, 0.7, 0.7)
+	add_child(env)
+	_camera()
+	# contador de quadros por segundo (para medir o desempenho no celular)
+	var tela := CanvasLayer.new()
+	add_child(tela)
+	fps = Label.new()
+	fps.position = Vector2(12, 8)
+	fps.add_theme_font_size_override("font_size", 22)
+	fps.add_theme_color_override("font_color", Color.WHITE)
+	fps.add_theme_color_override("font_outline_color", Color.BLACK)
+	fps.add_theme_constant_override("outline_size", 6)
+	tela.add_child(fps)
+	if "--captura" in OS.get_cmdline_user_args():
+		_capturar()
+
+func _camera(dist := 2.5, alt := 1.2):
+	var alvo := aranha.position + Vector3(0, 0.25, 0)
+	cam.position = alvo + Vector3(sin(ang) * dist, alt, cos(ang) * dist)
+	cam.look_at(alvo)
+
+func _process(d):
+	if fps:
+		fps.text = "FPS: %d   (toque: troca a animacao)   %s" % [Engine.get_frames_per_second(), anims[anim_i]]
+	if not "--captura" in OS.get_cmdline_user_args():
+		ang += d * 0.3
+		_camera()
+
+func _unhandled_input(e):
+	# toque na tela (ou clique) troca a animacao da aranha
+	if (e is InputEventScreenTouch or e is InputEventMouseButton) and e.pressed:
+		anim_i = (anim_i + 1) % anims.size()
+		ap.play(anims[anim_i])
+
+func _capturar():
+	var vistas := [[0.0, 2.5, 1.0], [2.0, 2.5, 1.0], [0.8, 40.0, 25.0], [3.5, 120.0, 90.0]]
+	var i := 0
+	for v in vistas:
+		ang = v[0]
+		_camera(v[1], v[2])
+		for k in 3:
+			await get_tree().process_frame
+		get_viewport().get_texture().get_image().save_png("/tmp/mapa_%d.png" % i)
+		i += 1
+	get_tree().quit()
