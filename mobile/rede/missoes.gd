@@ -76,3 +76,11 @@ static func linha(q: int, prog: Array, nome_npc: Callable) -> String:
 
 static func Itens_nome(id: int) -> String:
 	return preload("res://rede/itens.gd").info(id)["nome"]
+
+## artesanato (dados/artesanato.json): r {receita: [item, ouro, chance %, [[material, qtd]], grupo, nome]}, npc {npc: [receitas]}
+static var _art := {}
+static func artesanato() -> Dictionary:
+	if _art.is_empty():
+		var j = _json("res://dados/artesanato.json")
+		_art = j if j is Dictionary else {"r": {}, "npc": {}}
+	return _art

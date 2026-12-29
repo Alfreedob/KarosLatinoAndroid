@@ -436,6 +436,8 @@ func abrir(nome: String, dados := {}):
 			j = JanelaLoja.new()
 		"armazem":
 			j = JanelaArmazem.new()
+		"artesanato":
+			j = JanelaArtesanato.new()
 		"item":
 			j = JanelaItem.new()
 		"qtd":
@@ -2371,6 +2373,11 @@ class JanelaNpc extends Janela:
 							hud.abrir("armazem", {"eid": eid, "npc": npc})
 							if not hud.janelas.has("inventario"):
 								hud.abrir("inventario"))
+					"Artesanato":
+						if hud.Missoes.artesanato()["npc"].has(str(npc)):
+							_botao(t, func():
+								hud.fechar(nome)
+								hud.abrir("artesanato", {"eid": eid, "npc": npc}))
 					"Expandir":
 						if not hud.Jogo.armazem_tipos.has(1):
 							hud.Jogo.armazem_niveis(eid)
@@ -2431,3 +2438,201 @@ class JanelaNpc extends Janela:
 			return
 		hud.confirmar("Expandir o cofre do personagem (+8 casas) por %s de ouro?" % JanelaInventario._milhar(preco[nv]),
 			func(): hud.Jogo.armazem_expandir())
+
+
+# ---------------------------------------------------------------- lista que rola com o dedo
+## ScrollContainer com uma coluna; arrastar o dedo para cima/baixo rola, e o toque que rolou nao aperta botao.
+class ListaRolavel extends ScrollContainer:
+	var caixa: VBoxContainer
+	var rolou := false
+	var _dedo := -1
+	var _y0 := 0.0
+	func _init():
+		horizontal_scroll_mode = SCROLL_MODE_DISABLED
+		caixa = VBoxContainer.new()
+		caixa.add_theme_constant_override("separation", 3)
+		add_child(caixa)
+	func _ready():
+		caixa.custom_minimum_size = Vector2(size.x - 10, 0)
+	func _input(e):
+		if e is InputEventScreenTouch:
+			if e.pressed and get_global_rect().has_point(e.position):
+				_dedo = e.index
+				_y0 = e.position.y
+				rolou = false
+			elif not e.pressed and e.index == _dedo:
+				_dedo = -1
+		elif e is InputEventScreenDrag and e.index == _dedo:
+			if rolou or absf(e.position.y - _y0) > 12:
+				rolou = true
+				scroll_vertical -= int(e.relative.y / maxf(0.1, get_global_transform().get_scale().y))
+	func limpar():
+		for c in caixa.get_children():
+			c.queue_free()
+	## linha clicavel (botao plano); cb nao roda se o toque foi uma rolagem
+	func linha(t: String, cb: Callable, cor := Color(1, 0.95, 0.85), tam_fonte := 14, recuo := 0) -> Button:
+		var b := Button.new()
+		b.text = ("    ".repeat(recuo)) + t
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.flat = true
+		b.clip_text = true
+		b.focus_mode = FOCUS_NONE
+		b.mouse_filter = MOUSE_FILTER_PASS
+		b.custom_minimum_size = Vector2(size.x - 12, tam_fonte + 14)
+		b.add_theme_font_size_override("font_size", tam_fonte)
+		b.add_theme_color_override("font_color", cor)
+		b.pressed.connect(func():
+			if rolou:
+				rolou = false
+				return
+			cb.call())
+		caixa.add_child(b)
+		return b
+
+# ---------------------------------------------------------------- artesanato (janela do PC: Contents_Making GUI 32019)
+## Esquerda: receitas do NPC por grupo (tocar no grupo abre/fecha). Direita em cima: produto (icone, nome, ouro,
+## chance); direita embaixo: materiais com quantos tem / precisa. Embaixo: quantas vezes, Combinar, Fechar.
+## Pacote: C 06/16 (eid, NPC, receita, 0x6f); S 06/16 codigo. "Combinar N vezes" manda um por vez, esperando a resposta.
+class JanelaArtesanato extends Janela:
+	var lista: ListaRolavel
+	var _sel := -1
+	var _abertos := {}
+	var _prod: RichTextLabel
+	var _ic: TextureRect
+	var _mats: ListaRolavel
+	var _n := 1
+	var _ln: Label
+	var _faltam := 0
+	var _btn: Button
+	func _init():
+		titulo = "Artesanato"
+		tam = Vector2(720, 470)
+	func montar():
+		titulo = "Artesanato - " + hud.nome_npc(int(dados.get("npc", 0)))
+		lista = ListaRolavel.new()
+		lista.size = Vector2(300, corpo.size.y - 48)
+		corpo.add_child(lista)
+		var fundo := ColorRect.new()
+		fundo.color = Color(0, 0, 0, 0.35)
+		fundo.position = Vector2(310, 0)
+		fundo.size = Vector2(corpo.size.x - 310, 150)
+		corpo.add_child(fundo)
+		_ic = TextureRect.new()
+		_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_ic.position = Vector2(318, 10)
+		_ic.size = Vector2(56, 56)
+		corpo.add_child(_ic)
+		_prod = RichTextLabel.new()
+		_prod.bbcode_enabled = true
+		_prod.position = Vector2(384, 6)
+		_prod.size = Vector2(corpo.size.x - 390, 140)
+		_prod.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(_prod)
+		var tm := Label.new()
+		tm.text = "Materiais"
+		tm.position = Vector2(312, 156)
+		tm.add_theme_font_size_override("font_size", 14)
+		tm.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+		corpo.add_child(tm)
+		_mats = ListaRolavel.new()
+		_mats.position = Vector2(310, 180)
+		_mats.size = Vector2(corpo.size.x - 310, corpo.size.y - 230)
+		corpo.add_child(_mats)
+		var h := HBoxContainer.new()
+		h.position = Vector2(310, corpo.size.y - 42)
+		h.add_theme_constant_override("separation", 6)
+		corpo.add_child(h)
+		for t in [["-", -1], ["+", 1], ["+10", 10]]:
+			var b := botao(t[0], 40)
+			b.pressed.connect(func():
+				_n = clampi(_n + t[1], 1, 99)
+				_ln.text = "%d x" % _n)
+			h.add_child(b)
+		_ln = Label.new()
+		_ln.text = "1 x"
+		_ln.custom_minimum_size = Vector2(40, 0)
+		_ln.add_theme_font_size_override("font_size", 16)
+		h.add_child(_ln)
+		_btn = botao("Combinar", 100)
+		_btn.pressed.connect(_combinar)
+		h.add_child(_btn)
+		var fe := botao("Fechar", 76)
+		fe.pressed.connect(func(): hud.fechar(nome))
+		h.add_child(fe)
+		hud.Jogo.inventario_mudou.connect(_mostrar)
+		hud.Jogo.artesanato_feito.connect(_resposta)
+		_montar_lista()
+	func _receitas() -> Array:
+		return hud.Missoes.artesanato()["npc"].get(str(int(dados.get("npc", 0))), [])
+	func _montar_lista():
+		lista.limpar()
+		var R: Dictionary = hud.Missoes.artesanato()["r"]
+		var grupos := {}
+		var ordem := []
+		for id in _receitas():
+			var r = R.get(str(int(id)))
+			if r == null:
+				continue
+			var g: String = r[4]
+			if not grupos.has(g):
+				grupos[g] = []
+				ordem.append(g)
+			grupos[g].append(int(id))
+		if _abertos.is_empty() and not ordem.is_empty():
+			_abertos[ordem[0]] = true
+		for g in ordem:
+			var gg: String = g
+			lista.linha(("- " if _abertos.has(gg) else "+ ") + gg, func():
+				if _abertos.has(gg):
+					_abertos.erase(gg)
+				else:
+					_abertos[gg] = true
+				_montar_lista(), Color(1, 0.8, 0.4), 15)
+			if _abertos.has(gg):
+				for id in grupos[gg]:
+					var rid: int = id
+					var b := lista.linha(String(R[str(rid)][5]), func():
+						_sel = rid
+						_montar_lista()
+						_mostrar(), Color(0.6, 1, 0.6) if rid == _sel else Color(1, 0.95, 0.85), 13, 1)
+		if _sel < 0 and not _receitas().is_empty():
+			_sel = int(_receitas()[0])
+			_mostrar()
+	func _mostrar():
+		if _mats == null or _sel < 0:
+			return
+		var r: Array = hud.Missoes.artesanato()["r"].get(str(_sel), [])
+		if r.is_empty():
+			return
+		var it := int(r[0])
+		_ic.texture = hud.Itens.icone(it)
+		var ok_ouro: bool = hud.Jogo.ouro() >= int(r[1])
+		var nm_it: String = hud.Itens.info(it)["nome"]
+		var extra := "" if String(r[5]) == nm_it else String(r[5]) + "\n"
+		_prod.text = "[color=#ffe8a0][b]%s[/b][/color]\n%sCusto: [color=%s]%s de ouro[/color]\nChance de sucesso: %s%%" % [
+			nm_it, extra, "#ffff80" if ok_ouro else "#ff5050", JanelaInventario._milhar(int(r[1])), str(r[2])]
+		_mats.limpar()
+		for m in r[3]:
+			var tem: int = hud.Jogo.contar_item(int(m[0]))
+			var cor := Color(0.6, 1, 0.6) if tem >= int(m[1]) else Color(1, 0.5, 0.45)
+			var mid: int = int(m[0])
+			_mats.linha("%s   %d / %d" % [hud.Itens.info(mid)["nome"], tem, int(m[1])], func():
+				hud.abrir("item", {"item": mid, "qtd": 1, "so_ver": true}), cor, 13)
+	func _combinar():
+		if _sel < 0:
+			return
+		_faltam = _n
+		_btn.disabled = true
+		hud.Jogo.artesanato(int(dados.get("eid", 0)), _sel)
+	func _resposta(_rec: int, cod: int):
+		var nm: String = hud.Itens.info(int(hud.Missoes.artesanato()["r"].get(str(_sel), [0])[0]))["nome"]
+		var msg := {0x6f: "Combinacao bem-sucedida: %s" % nm, 0x70: "Ouro insuficiente.", 0x71: "A mochila esta cheia.",
+			0x72: "Faltam materiais.", 0x73: "Erro desconhecido.", 0x85: "A combinacao falhou."}
+		hud.mundo.aviso_rapido(msg.get(cod, "Artesanato: codigo %d" % cod))
+		_faltam -= 1
+		if _faltam > 0 and (cod == 0x6f or cod == 0x85):
+			hud.Jogo.artesanato(int(dados.get("eid", 0)), _sel)
+		else:
+			_faltam = 0
+			_btn.disabled = false
+		_mostrar()

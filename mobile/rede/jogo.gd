@@ -30,6 +30,7 @@ signal gacha_mudou                             # 15/02, 15/03
 signal gacha_premio(item: int, qtd: int)       # 15/04
 signal armazem_mudou                           # 06/1c
 signal recebeu_item(item: int, qtd: int)       # 06/03 codigo 0x5B
+signal artesanato_feito(receita: int, codigo: int)   # 06/16
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -437,6 +438,10 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				if 10 + i * 8 + 8 <= d.size():
 					armazem_tipos[d.decode_u32(10 + i * 8)] = d.decode_u32(14 + i * 8)
 			armazem_mudou.emit()
+	elif cat == 0x06 and sub == 0x16:
+		# 06/16 artesanato: +8 receita BE32, +12 codigo BE16 (0x6f ok, 0x70 ouro, 0x71 mochila, 0x72 material, 0x85 falhou)
+		if d.size() >= 14:
+			artesanato_feito.emit(Pacote.ler_u32be(d, 8), (d[12] << 8) | d[13])
 	elif cat == 0x0c and sub == 0x0e:
 		# 0c/0e cofre da guilda: como o 06/1c, em paginas de 50 (o codigo +20 = numero da pagina)
 		if d.size() >= 22:
@@ -979,6 +984,14 @@ func armazem_abrir(npc: int) -> void:
 	d.append_array(Pacote.u16be(0))
 	conexao.enviar(0x06, 0x2e, d)
 	armazem_lista(npc)
+
+## 06/16 artesanato no NPC: eid, eid do NPC, receita BE32, u16 0x6f
+func artesanato(npc: int, receita: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(npc))
+	d.append_array(Pacote.u32be(receita))
+	d.append_array(Pacote.u16be(0x6f))
+	conexao.enviar(0x06, 0x16, d)
 
 ## so os niveis (06/2e): quantas paginas o cofre do personagem ja tem e se ha cofre da guilda
 func armazem_niveis(npc: int) -> void:
