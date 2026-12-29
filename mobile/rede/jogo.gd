@@ -5,6 +5,7 @@ signal personagens_mudaram
 signal erro(texto: String)
 signal entrou_na_lista
 signal login_resposta(ok: bool, texto: String)
+signal cadastro_resposta(ok: bool, texto: String)
 # mundo
 signal mapa_mudou(mapa: int)
 signal minha_posicao                         # o servidor me pos num lugar (04/02 do proprio personagem)
@@ -50,6 +51,7 @@ func _ready():
 	conexao.caiu.connect(func(m): erro.emit(m))
 	conexao.conectado.connect(_ao_conectar)
 	conta.resposta.connect(_ao_login)
+	conta.resposta_cadastro.connect(func(ok, t): cadastro_resposta.emit(ok, t))
 	if _cfg.load(ARQ) == OK:
 		login = _cfg.get_value("conta", "login", "")
 		host = _cfg.get_value("conta", "servidor", HOST_PADRAO)
@@ -76,6 +78,9 @@ func salvar(lembrar_login: bool) -> void:
 func entrar(l: String, senha: String) -> void:
 	login = l.strip_edges()
 	conta.entrar(host, PORTA_HEALTH, login, senha)
+
+func cadastrar(l: String, senha: String, email: String) -> void:
+	conta.cadastrar(host, PORTA_HEALTH, l.strip_edges(), senha, email.strip_edges())
 
 func _ao_login(ok: bool, texto: String, tok: String) -> void:
 	if ok:

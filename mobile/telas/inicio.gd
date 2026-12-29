@@ -4,6 +4,13 @@ extends Control
 var p_login: Control
 var p_canal: Control
 var p_pers: Control
+var p_cad: Control
+var c_login: LineEdit
+var c_senha: LineEdit
+var c_senha2: LineEdit
+var c_email: LineEdit
+var c_aviso: Label
+var b_cad: Button
 var e_login: LineEdit
 var e_senha: LineEdit
 var c_lembrar: CheckBox
@@ -26,6 +33,8 @@ func _ready():
 	p_login = _tela_login()
 	p_canal = _tela_canal()
 	p_pers = _tela_personagens()
+	p_cad = _tela_cadastro()
+	Jogo.cadastro_resposta.connect(_ao_cadastro)
 	Jogo.login_resposta.connect(_ao_login)
 	Jogo.erro.connect(_ao_erro)
 	Jogo.personagens_mudaram.connect(_listar)
@@ -40,6 +49,18 @@ func _ready():
 		await get_tree().create_timer(0.5).timeout
 		get_viewport().get_texture().get_image().save_png("/tmp/pers.png")
 		get_tree().quit()
+	var ic := a.find("--cadastrar")       # teste: --cadastrar <login> <senha> <email> <servidor>
+	if ic >= 0 and a.size() > ic + 4:
+		e_servidor.text = a[ic + 4]
+		Jogo.host = a[ic + 4]
+		_mostrar(p_cad)
+		c_login.text = a[ic + 1]; c_senha.text = a[ic + 2]; c_senha2.text = a[ic + 2]; c_email.text = a[ic + 3]
+		await get_tree().create_timer(0.5).timeout
+		get_viewport().get_texture().get_image().save_png("/tmp/cad.png")
+		_cadastrar()
+		await get_tree().create_timer(2.0).timeout
+		print("APOS CADASTRO: ", l_aviso.text, " | ", c_aviso.text, " | personagens=", Jogo.personagens.size(), " token=", Jogo.token)
+		get_tree().quit()
 	var i := a.find("--entrar")          # teste automatico: --entrar <login> <senha> <servidor>
 	if i >= 0 and a.size() > i + 3:
 		e_login.text = a[i + 1]
@@ -48,7 +69,7 @@ func _ready():
 		_entrar()
 
 func _mostrar(p: Control):
-	for t in [p_login, p_canal, p_pers]:
+	for t in [p_login, p_canal, p_pers, p_cad]:
 		t.visible = t == p
 
 func _painel(titulo: String) -> VBoxContainer:
@@ -113,6 +134,10 @@ func _tela_login() -> Control:
 	c_lembrar.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	v.add_child(c_lembrar)
 	b_entrar = _botao(v, "JOGAR", _entrar)
+	var bc := _botao(v, "Criar conta", func(): c_aviso.text = ""; _mostrar(p_cad))
+	Visual.botao_secundario(bc)
+	bc.custom_minimum_size = Vector2(0, 56)
+	bc.add_theme_font_size_override("font_size", 22)
 	l_aviso = _rotulo(v)
 	l_aviso.add_theme_color_override("font_color", Color(1, 0.5, 0.45))
 	var avan := HBoxContainer.new()
@@ -169,6 +194,56 @@ func _ao_login(ok: bool, texto: String):
 		l_aviso.text = texto
 		print("LOGIN FALHOU: ", texto)
 		_auto_fim()
+
+# ---------- cadastro (login, senha, repetir senha, e-mail) ----------
+func _tela_cadastro() -> Control:
+	var v := _painel("Criar conta")
+	c_login = _campo(v, "Login (2 a 16 letras, numeros ou _)")
+	c_senha = _campo(v, "Senha", true)
+	c_senha2 = _campo(v, "Repetir senha", true)
+	c_email = _campo(v, "E-mail")
+	c_email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
+	c_email.text_submitted.connect(func(_t): _cadastrar())
+	b_cad = _botao(v, "CADASTRAR", _cadastrar)
+	c_aviso = _rotulo(v, "", 20)
+	c_aviso.add_theme_color_override("font_color", Color(1, 0.5, 0.45))
+	_botao(v, "Voltar", func(): _mostrar(p_login))
+	return v.get_parent().get_parent()
+
+func _cadastrar():
+	var l := c_login.text.strip_edges()
+	var em := c_email.text.strip_edges()
+	c_aviso.add_theme_color_override("font_color", Color(1, 0.5, 0.45))
+	var re := RegEx.create_from_string("^[A-Za-z0-9_]{2,16}$")
+	if re.search(l) == null:
+		c_aviso.text = "Login: 2 a 16 letras, numeros ou _ (sem espaco)."
+	elif c_senha.text.length() < 2 or " " in c_senha.text:
+		c_aviso.text = "Senha: pelo menos 2 caracteres, sem espaco."
+	elif c_senha.text != c_senha2.text:
+		c_aviso.text = "As duas senhas nao sao iguais."
+	elif not RegEx.create_from_string("^[^@ ]+@[^@ ]+\\.[^@ ]+$").search(em):
+		c_aviso.text = "Digite um e-mail valido."
+	else:
+		b_cad.disabled = true
+		c_aviso.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+		c_aviso.text = "Criando a conta..."
+		Jogo.cadastrar(l, c_senha.text, em)
+
+func _ao_cadastro(ok: bool, texto: String):
+	b_cad.disabled = false
+	if not ok:
+		c_aviso.add_theme_color_override("font_color", Color(1, 0.5, 0.45))
+		c_aviso.text = texto
+		return
+	# conta criada: ja entra com ela
+	e_login.text = c_login.text.strip_edges()
+	e_senha.text = c_senha.text
+	c_senha.text = ""
+	c_senha2.text = ""
+	_mostrar(p_login)
+	l_aviso.add_theme_color_override("font_color", Color(0.6, 1.0, 0.6))
+	l_aviso.text = "Conta criada! Entrando..."
+	_entrar()
 
 # ---------- tela 2: servidor e canal ----------
 func _tela_canal() -> Control:
