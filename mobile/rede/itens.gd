@@ -29,6 +29,8 @@ static func info(id: int) -> Dictionary:
 			"classe": r[8], "desc": r[9], "preco": r[10]}
 		if r.size() > 15:
 			out["tipo"] = r[11]; out["comercio"] = r[12]; out["armazem"] = r[13]; out["jogar"] = r[14]; out["venda"] = r[15]
+		if r.size() > 16:
+			out["grau"] = r[16]
 	_cache[id] = out
 	return out
 
@@ -92,7 +94,8 @@ static func atributos(id: int, nivel := 0) -> Array:
 		return []
 	return l[clampi(nivel, 0, l.size() - 1)]
 
-## item de valor: pede confirmacao antes de vender (equipamento reforcado, de nivel alto ou caro)
+## "Vender este artigo?" como no PC (AMo 0x619934): categoria 9 ou 10, grau (itemBase [37]) acima de 2, ou peca
+## reforcada (+0x0f da peca, o reforco) -> pede confirmacao; o resto vende direto
 static func raro(id: int, rec := PackedByteArray()) -> bool:
 	var i := info(id)
-	return int(i.get("tipo", 0)) == 1 and (reforco(rec) > 0 or int(i.get("nivel", 0)) >= 60 or int(i.get("preco", 0)) >= 100000)
+	return int(i.get("cat", 0)) in [9, 10] or int(i.get("grau", 0)) > 2 or reforco(rec) > 0

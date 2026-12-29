@@ -269,7 +269,8 @@ func vender(v: Dictionary):
 	if q > 1:
 		perguntar_qtd("Vender quantos %s?" % nm, q, preco, faz)
 	elif Itens.raro(it, rec):
-		confirmar("[color=#e080ff]%s[/color] e um item raro.\nVender por %s de ouro?" % [nm, JanelaInventario._milhar(preco)],
+		# texto do PC (string 20348): "Vender este artigo?"
+		confirmar("[color=#e080ff]%s[/color]\n\nVender este artigo?   (%s de ouro)" % [nm, JanelaInventario._milhar(preco)],
 			func(): faz.call(1))
 	else:
 		faz.call(1)
@@ -1597,6 +1598,10 @@ class Grade extends Control:
 	var por_casa := false
 	var vazio := ""
 	var arrasta := true
+	var so_ativas := false              # cofre: nao desenha casa alem da capacidade
+	var rolavel := false                # cofre: arrastar o dedo para cima/baixo rola as linhas
+	var rolagem := 0
+	var _rolando := false
 	var _casa: Texture2D
 	var _ini := Vector2.ZERO
 	var _seg: Dictionary = {}
@@ -1614,15 +1619,20 @@ class Grade extends Control:
 			m[int(v.get("s", i)) if por_casa else i] = v
 		return m
 	func _casa_em(p: Vector2) -> int:
-		return desde + int(p.y / lado_casa) * colunas + int(p.x / lado_casa)
+		return desde + (int(p.y / lado_casa) + rolagem) * colunas + int(p.x / lado_casa)
+	func _max_rolagem() -> int:
+		return maxi(0, ceili(capacidade / float(colunas)) - linhas)
 	func _gui_input(e):
 		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
 			if e.pressed:
 				_ini = e.position
 				_seg = _mapa().get(_casa_em(e.position), {})
 				_arrastando = false
+				_rolando = false
 			else:
-				if _arrastando:
+				if _rolando:
+					_rolando = false
+				elif _arrastando:
 					hud.soltar(get_global_mouse_position())
 				elif e.position.distance_to(_ini) < 14 and not _seg.is_empty():
 					var k := _casa_em(e.position)
@@ -1638,6 +1648,15 @@ class Grade extends Control:
 				_arrastando = false
 			accept_event()
 		elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			var dd: Vector2 = e.position - _ini
+			if rolavel and not _arrastando and (_rolando or (absf(dd.y) > 14 and absf(dd.y) > absf(dd.x) * 1.3)) and _max_rolagem() > 0:
+				_rolando = true
+				if absf(dd.y) >= lado_casa * 0.6:
+					rolagem = clampi(rolagem + (-1 if dd.y > 0 else 1), 0, _max_rolagem())
+					_ini = e.position
+					queue_redraw()
+				accept_event()
+				return
 			if not _arrastando and arrasta and not _seg.is_empty() and e.position.distance_to(_ini) > 16:
 				_arrastando = true
 				hud.arrastar(_seg, origem)
@@ -1649,9 +1668,11 @@ class Grade extends Control:
 		var m := _mapa()
 		for l in linhas:
 			for c in colunas:
-				var k := desde + l * colunas + c
+				var k := desde + (l + rolagem) * colunas + c
 				var r := Rect2(Vector2(c, l) * lado_casa + Vector2(1, 1), Vector2(lado_casa - 2, lado_casa - 2))
 				var ativa := k < capacidade
+				if so_ativas and not ativa:
+					continue
 				if _casa:
 					draw_texture_rect(_casa, r, false, Color(1, 1, 1, 1.0 if ativa else 0.25))
 				else:
@@ -1679,6 +1700,11 @@ class Grade extends Control:
 						draw_rect(r.grow(-1), Color(1, 0.8, 0.2), false, 2.0)
 		if itens.is_empty() and vazio != "":
 			hud.texto(self, f, Vector2(10, size.y * 0.45), vazio, 13, Color(1, 1, 1, 0.7), size.x - 20, HORIZONTAL_ALIGNMENT_CENTER)
+		if rolavel and _max_rolagem() > 0:
+			# barrinha so para mostrar onde esta (rola com o dedo em qualquer lugar da grade)
+			var h := size.y * linhas / float(linhas + _max_rolagem())
+			var y := (size.y - h) * rolagem / float(_max_rolagem())
+			draw_rect(Rect2(size.x - 4, y, 3, h), Color(0.9, 0.75, 0.4, 0.7))
 
 ## icone que segue o dedo durante o arrasto
 class Arrasto extends Control:
@@ -2146,11 +2172,14 @@ class JanelaLoja extends Janela:
 			_linhas.accept_event()
 
 # ---------------------------------------------------------------- cofre (NPC de armazem: Cofre e Expandir)
-## Abas Personagem (06/1c), Conta (06/2b) e Guilda (so se o 06/2e disser que tem). Tirar: toque/dois toques no
-## item ou arrastar para o inventario. Guardar: arrastar do inventario ou dois toques nele com o cofre aberto.
+## Abas Personagem (06/1c, 32 casas + 8 por expansao), Conta (06/2b, 56, nao expande) e Guilda (0c/0e, so se o 06/2e
+## disser que tem; capacidade do servidor). So aparecem as casas que existem; passando de 7 linhas, arraste o dedo
+## para cima/baixo na grade para rolar. Tirar: toque/dois toques ou arrastar para o inventario. Guardar: arrastar do
+## inventario ou dois toques nele.
 class JanelaArmazem extends Janela:
 	var grade: Grade
 	var _abas := []
+	var _info: Label
 	func _init():
 		titulo = "Cofre"
 		tam = Vector2(430, 480)
@@ -2159,17 +2188,14 @@ class JanelaArmazem extends Janela:
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 4)
 		corpo.add_child(h)
-		for t in [[false, "Personagem"], [true, "Conta"]]:
-			var bt := botao(t[1], 130)
-			bt.custom_minimum_size = Vector2(130, 30)
+		for t in [[0, "Personagem"], [1, "Conta"], [2, "Guilda"]]:
+			var bt := botao(t[1], 120)
+			bt.custom_minimum_size = Vector2(120, 30)
+			bt.add_theme_font_size_override("font_size", 14)
 			bt.toggle_mode = true
 			bt.pressed.connect(func(): _ir(t[0]))
 			h.add_child(bt)
 			_abas.append(bt)
-		var gb := botao("Guilda", 110)
-		gb.custom_minimum_size = Vector2(110, 30)
-		gb.pressed.connect(func(): hud.mundo.aviso_rapido("Cofre da guilda: em breve." if hud.Jogo.armazem_tipos.has(2) else "Voce nao esta em uma guilda."))
-		h.add_child(gb)
 		grade = Grade.new()
 		grade.hud = hud
 		grade.origem = "armazem"
@@ -2178,82 +2204,134 @@ class JanelaArmazem extends Janela:
 		grade.linhas = 7
 		grade.lado_casa = 48
 		grade.por_casa = true
+		grade.so_ativas = true
+		grade.rolavel = true
 		grade.tocou.connect(func(v): hud.abrir("item", {"item": v["item"], "qtd": v["qtd"], "casa_armazem": v["s"]}))
 		grade.duplo.connect(func(v):
 			hud.fechar("item")
 			hud.Jogo.armazem_tirar(int(v["s"])))
 		corpo.add_child(grade)
-		var l := RichTextLabel.new()
-		l.text = "Guardar: arraste o item do inventario ou toque 2x nele (taxa: 10 de ouro; conta: 100)."
-		l.position = Vector2(0, 36 + 7 * 48 + 4)
-		l.size = Vector2(corpo.size.x, 44)
-		l.scroll_active = false
-		l.add_theme_font_size_override("normal_font_size", 12)
-		corpo.add_child(l)
+		_info = Label.new()
+		_info.position = Vector2(0, 36 + 7 * 48 + 6)
+		_info.size = Vector2(corpo.size.x, 40)
+		_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_info.custom_minimum_size = Vector2(corpo.size.x, 0)
+		_info.add_theme_font_size_override("font_size", 12)
+		corpo.add_child(_info)
 		hud.Jogo.armazem_mudou.connect(atualizar)
-		hud.Jogo.armazem_conta = false
+		hud.Jogo.armazem_modo = 0
 		hud.Jogo.armazem_abrir(int(dados.get("eid", dados.get("npc", 0))))
-		_ir(false)
-	func _ir(conta: bool):
-		hud.Jogo.armazem_conta = conta
+		_ir(0)
+	func _ir(modo: int):
+		if modo == 2 and not hud.Jogo.armazem_tipos.has(2):
+			hud.mundo.aviso_rapido("Voce nao esta em uma guilda.")
+			modo = hud.Jogo.armazem_modo
+		hud.Jogo.armazem_modo = modo
 		hud.Jogo.armazem = {}
+		grade.rolagem = 0
 		for i in _abas.size():
-			_abas[i].button_pressed = (i == 1) == conta
+			_abas[i].button_pressed = i == modo
 		hud.Jogo.armazem_lista(hud.Jogo.armazem_npc)
 		atualizar()
+	func capacidade() -> int:
+		var J = hud.Jogo
+		match J.armazem_modo:
+			1:
+				return 56
+			2:
+				return maxi(J.armazem_cap, 1)
+		return maxi(J.armazem_cap, 32 + 8 * int(J.armazem_tipos.get(1, 0)))
 	func casa_livre() -> int:
-		for i in maxi(32, hud.Jogo.armazem_cap):
+		for i in capacidade():
 			if not hud.Jogo.armazem.has(i):
 				return i
 		return 0
 	func atualizar():
 		if grade == null:
 			return
+		var J = hud.Jogo
+		_abas[2].disabled = not J.armazem_tipos.has(2)
 		var lst := []
-		for k in hud.Jogo.armazem:
-			var v: Dictionary = hud.Jogo.armazem[k]
+		for k in J.armazem:
+			var v: Dictionary = J.armazem[k]
 			lst.append({"item": v["item"], "qtd": v["qtd"], "s": k})
 		grade.itens = lst
-		var nv: int = int(hud.Jogo.armazem_tipos.get(1, 0))
-		grade.capacidade = 56 if hud.Jogo.armazem_conta else maxi(hud.Jogo.armazem_cap, 32 + 8 * nv)
+		grade.capacidade = capacidade()
+		grade.rolagem = mini(grade.rolagem, grade._max_rolagem())
 		grade.queue_redraw()
+		var taxa: String = ["10", "100", "10"][J.armazem_modo]
+		_info.text = "%d de %d casas. Guardar: arraste do inventario ou toque 2x no item (taxa: %s de ouro)." % [lst.size(), capacidade(), taxa]
 
 # ---------------------------------------------------------------- conversa com NPC (menu do PC)
-## Os botoes sao os do PC (string.lod 20701..20713), pelas mascaras de funcao do npcInfo: A3 Tarefa (quando o NPC tem
-## missao para pegar/entregar/falar), A4 Loja (compra e venda), A7 Artesanato, A8 O encanto das flores, A9 Troca
-## aleatoria, A10 Coletando fragmentos de flor, A11 Carloto, A13 Teleporte, A17 Cofre + Expandir, B25 Correio,
-## B27 Transforme seu equipamento. Sempre termina com Fechar.
+## Menu montado como o do PC (AMo 0x5f1f3b..0x5f2b41): para cada funcao do NPC (bit N das mascaras do npcInfo: N < 32
+## mascara +24, N >= 32 mascara +28 bit N-32) os botoes com os textos do string.lod, na mesma ordem, e Fechar no fim.
+## Botoes estreitos e centrados; com muitos, arraste o dedo para cima/baixo para rolar (nao precisa da barrinha).
 class JanelaNpc extends Janela:
+	const MENU := [[52, ["Pedido de participacao", "Conversa"]], [4, ["Loja (compra e venda)"]], [9, ["Troca aleatoria"]],
+		[10, ["Coletando fragmentos de flor"]], [11, ["Carloto"]], [7, ["Artesanato"]], [59, ["Transforme seu equipamento"]],
+		[16, ["Desenvolver uma classe", "Introducao", "Opcao de super habilidade"]],
+		[15, ["Criar uma guilda", "Registrar bandeira", "Novo nivel de guilda", "Pontos da guilda"]], [3, ["Tarefa"]],
+		[17, ["Cofre", "Expandir"]], [50, ["Taxa de imposto atual"]], [8, ["O encanto das flores"]],
+		[20, ["Registar um item", "Comprar"]], [58, ["Gestao de animais de estimacao", "Formacao"]],
+		[61, ["Equipamento composto", "Desmontar o equipamento"]],
+		[60, ["Remover a Pedra da alma", "Caracteristicas do encanto", "Transferencia de car."]],
+		[62, ["Fila para uma masmorra perigosa e aleatoria", "Entrar em um perigoso calabouco aleatorio"]],
+		[57, ["Abrir"]], [13, ["Teleporte"]]]
+	const LARG := 300.0
 	var _txt: RichTextLabel
 	var _bts: VBoxContainer
+	var _sc: ScrollContainer
+	var _dedo := -1
+	var _y0 := 0.0
+	var _rolou := false
 	var npc := 0
 	var eid := 0
 	func _init():
 		titulo = "NPC"
-		tam = Vector2(560, 420)
+		tam = Vector2(520, 430)
 	func montar():
 		npc = int(dados.get("npc", 0))
 		eid = int(dados.get("eid", 0))
 		titulo = hud.nome_npc(npc)
 		_txt = RichTextLabel.new()
 		_txt.bbcode_enabled = true
-		_txt.size = Vector2(corpo.size.x, 150)
+		_txt.size = Vector2(corpo.size.x, 140)
 		_txt.add_theme_font_size_override("normal_font_size", 14)
 		corpo.add_child(_txt)
-		var sc := ScrollContainer.new()
-		sc.position = Vector2(0, 156)
-		sc.size = Vector2(corpo.size.x, corpo.size.y - 156)
-		corpo.add_child(sc)
+		_sc = ScrollContainer.new()
+		_sc.position = Vector2((corpo.size.x - LARG) * 0.5, 146)
+		_sc.size = Vector2(LARG + 8, corpo.size.y - 146)
+		_sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		corpo.add_child(_sc)
 		_bts = VBoxContainer.new()
-		_bts.custom_minimum_size = Vector2(corpo.size.x - 10, 0)
-		_bts.add_theme_constant_override("separation", 6)
-		sc.add_child(_bts)
+		_bts.custom_minimum_size = Vector2(LARG, 0)
+		_bts.add_theme_constant_override("separation", 5)
+		_sc.add_child(_bts)
 		hud.Jogo.missoes_mudaram.connect(atualizar)
 		for q in hud.Jogo.missoes:              # objetivo "falar com" este NPC: conta na hora (como no PC)
 			for ob in hud.Missoes.dados(q).get("o", []):
 				if int(ob[1]) == 8 and int(ob[2]) == npc and int(hud.Jogo.missoes[q][int(ob[0])]) < 1:
 					hud.Jogo.missao_falar(q, npc)
 		atualizar()
+	## rolar com o dedo: arrastar na lista de botoes; o toque que rolou nao aperta botao
+	func _input(e):
+		if _sc == null:
+			return
+		if e is InputEventScreenTouch:
+			if e.pressed and _sc.get_global_rect().has_point(e.position):
+				_dedo = e.index
+				_y0 = e.position.y
+				_rolou = false
+			elif not e.pressed and e.index == _dedo:
+				_dedo = -1
+		elif e is InputEventScreenDrag and e.index == _dedo:
+			if _rolou or absf(e.position.y - _y0) > 12:
+				_rolou = true
+				_sc.scroll_vertical -= int(e.relative.y / maxf(0.1, global_scale_y()))
+	func global_scale_y() -> float:
+		return get_global_transform().get_scale().y
+	func _tem(bit: int, a: int, b: int) -> bool:
+		return (a >> bit & 1) if bit < 32 else (b >> (bit - 32) & 1)
 	func _missoes_aqui() -> Array:
 		var J = hud.Jogo
 		var out := []
@@ -2269,43 +2347,54 @@ class JanelaNpc extends Janela:
 			return
 		var fn: Array = hud.Missoes.funcoes(npc)
 		_txt.text = String(fn[3]) if fn.size() > 3 and String(fn[3]) != "" else "Ola, viajante."
-		for c in _bts.get_children():
-			c.queue_free()
+		_limpar()
 		var a: int = int(fn[0])
 		var b: int = int(fn[1])
-		var ms := _missoes_aqui()
-		if a >> 3 & 1 and not ms.is_empty():
-			_botao("Tarefa", _tarefas)
-		if a >> 4 & 1 and int(fn[2]) > 0 and hud.Missoes.loja(int(fn[2])).size() > 0:
-			_botao("Loja (compra e venda)", func():
-				hud.fechar(nome)
-				hud.abrir("loja", {"eid": eid, "npc": npc, "lista": int(fn[2])})
-				if not hud.janelas.has("inventario"):
-					hud.abrir("inventario"))
-		for k in [[7, "Artesanato"], [8, "O encanto das flores"], [9, "Troca aleatoria"], [10, "Coletando fragmentos de flor"],
-				[11, "Carloto"], [13, "Teleporte"]]:
-			if a >> k[0] & 1:
-				_botao(k[1], func(): hud.mundo.aviso_rapido(k[1] + ": a janela vem no proximo passo."))
-		if b >> 27 & 1:
-			_botao("Transforme seu equipamento", func(): hud.mundo.aviso_rapido("Transforme seu equipamento: a janela vem no proximo passo."))
-		if a >> 17 & 1:
-			_botao("Cofre", func():
-				hud.fechar(nome)
-				hud.abrir("armazem", {"eid": eid, "npc": npc})
-				if not hud.janelas.has("inventario"):
-					hud.abrir("inventario"))
-			_botao("Expandir", _expandir)
-		if b >> 25 & 1:
-			_botao("Correio", func():
-				hud.Jogo.cartas_novas = 0
-				hud._alertas()
-				hud.mundo.aviso_rapido("Correio: a caixa de cartas vem no proximo passo."))
+		for m in MENU:
+			if not _tem(m[0], a, b):
+				continue
+			for t in m[1]:
+				match t:
+					"Tarefa":
+						if not _missoes_aqui().is_empty():
+							_botao(t, _tarefas)
+					"Loja (compra e venda)":
+						if int(fn[2]) > 0 and hud.Missoes.loja(int(fn[2])).size() > 0:
+							_botao(t, func():
+								hud.fechar(nome)
+								hud.abrir("loja", {"eid": eid, "npc": npc, "lista": int(fn[2])})
+								if not hud.janelas.has("inventario"):
+									hud.abrir("inventario"))
+					"Cofre":
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("armazem", {"eid": eid, "npc": npc})
+							if not hud.janelas.has("inventario"):
+								hud.abrir("inventario"))
+					"Expandir":
+						if not hud.Jogo.armazem_tipos.has(1):
+							hud.Jogo.armazem_niveis(eid)
+						_botao(t, _expandir)
+					"Abrir":
+						_botao("Abrir (correio)", func():
+							hud.Jogo.cartas_novas = 0
+							hud._alertas()
+							hud.mundo.aviso_rapido("Correio: a caixa de cartas vem no proximo passo."))
+					_:
+						var tt: String = t
+						_botao(tt, func(): hud.mundo.aviso_rapido(tt + ": a janela vem no proximo passo."))
 		_botao("Fechar", func(): hud.fechar(nome))
 	func _botao(t: String, cb: Callable):
-		var bt := botao(t, corpo.size.x - 10)
-		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		var bt := botao(t, LARG)
+		bt.custom_minimum_size = Vector2(LARG, 34)
+		bt.add_theme_font_size_override("font_size", 15)
 		bt.clip_text = true
-		bt.pressed.connect(cb)
+		bt.mouse_filter = MOUSE_FILTER_PASS
+		bt.pressed.connect(func():
+			if _rolou:
+				_rolou = false
+				return
+			cb.call())
 		_bts.add_child(bt)
 	func _limpar():
 		for c in _bts.get_children():
@@ -2336,6 +2425,7 @@ class JanelaNpc extends Janela:
 		var nv: int = int(hud.Jogo.armazem_tipos.get(1, 0))
 		var preco := {0: 100, 1: 1000, 2: 10000}
 		hud.Jogo.armazem_npc = eid
+		hud.Jogo.armazem_modo = 0
 		if not preco.has(nv):
 			hud.mundo.aviso_rapido("O cofre ja esta no maximo.")
 			return

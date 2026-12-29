@@ -437,12 +437,34 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				if 10 + i * 8 + 8 <= d.size():
 					armazem_tipos[d.decode_u32(10 + i * 8)] = d.decode_u32(14 + i * 8)
 			armazem_mudou.emit()
-	elif cat == 0x06 and sub == 0x1d:
+	elif cat == 0x0c and sub == 0x0e:
+		# 0c/0e cofre da guilda: como o 06/1c, em paginas de 50 (o codigo +20 = numero da pagina)
+		if d.size() >= 22:
+			var pg := (d[20] << 8) | d[21]
+			if pg == 0:
+				armazem = {}
+			armazem_cap = Pacote.ler_u32be(d, 12) if Pacote.ler_u32be(d, 12) < 100000 else d.decode_u32(12)
+			var n := Pacote.ler_u32be(d, 16) if Pacote.ler_u32be(d, 16) < 1000 else d.decode_u32(16)
+			for i in n:
+				var o := 22 + i * 146
+				if o + 146 > d.size():
+					break
+				armazem[d.decode_u16(o + 4)] = {"item": d.decode_u32(o), "qtd": maxi(1, d.decode_u16(o + 15))}
+			armazem_tipos[2] = Pacote.ler_u32be(d, 8) if Pacote.ler_u32be(d, 8) < 10 else d.decode_u32(8)
+			armazem_mudou.emit()
+	elif cat == 0x0c and (sub == 0x0c or sub == 0x0d):
+		if d.size() >= 22:
+			var cod := (d[d.size() - 2] << 8) | d[d.size() - 1]
+			if cod == 0x0c:
+				aviso_sistema.emit("Sem permissao no cofre da guilda.")
+		if armazem_npc >= 0:
+			armazem_lista(armazem_npc)
+	elif cat == 0x06 and sub == 0x1d or cat == 0x0c and sub == 0x0f:
 		# 06/1d expandiu: +8 u16 codigo (0xc6 ok, 10 sem ouro), +10 u32 nivel novo
 		if d.size() >= 14:
 			var cod := (d[8] << 8) | d[9]
 			if cod == 0xc6:
-				armazem_tipos[1] = Pacote.ler_u32be(d, 10) if Pacote.ler_u32be(d, 10) < 10 else d.decode_u32(10)
+				armazem_tipos[2 if cat == 0x0c else 1] = Pacote.ler_u32be(d, 10) if Pacote.ler_u32be(d, 10) < 10 else d.decode_u32(10)
 				aviso_sistema.emit("Cofre expandido.")
 				if armazem_npc >= 0:
 					armazem_lista(armazem_npc)
@@ -913,13 +935,13 @@ func moedas() -> Array:
 ## cofre: 06/2e abre (eid, NPC, u16 0), 06/1c lista, 06/1a guardar, 06/1b tirar, 06/1d expandir;
 ## cofre da conta: 06/2b lista, 06/29 guardar, 06/2a tirar (mesmos formatos)
 var armazem_npc := -1
-var armazem_conta := false
+var armazem_modo := 0              # 0 personagem (06/1x), 1 conta (06/29..2b), 2 guilda (0c/0c..0f)
 var armazem_tipos := {}              # 06/2e: tipo (1 personagem, 2 guilda) -> nivel (paginas extras abertas)
 func armazem_expandir() -> void:
 	var d := _eid()
 	d.append_array(Pacote.u32be(armazem_npc))
 	d.append_array(Pacote.u16be(0))
-	conexao.enviar(0x06, 0x1d, d)
+	conexao.enviar(0x0c if armazem_modo == 2 else 0x06, 0x0f if armazem_modo == 2 else 0x1d, d)
 
 ## atalhos: 06/0b poe (eid, casa BE32, [id, sacola, casa] LE), 06/0c tira (eid, casa BE32)
 func atalho_por(k: int, id: int, sacola: int, casa: int) -> void:
@@ -958,13 +980,23 @@ func armazem_abrir(npc: int) -> void:
 	conexao.enviar(0x06, 0x2e, d)
 	armazem_lista(npc)
 
+## so os niveis (06/2e): quantas paginas o cofre do personagem ja tem e se ha cofre da guilda
+func armazem_niveis(npc: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(npc))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x2e, d)
+
 func armazem_lista(npc: int) -> void:
 	var d := _eid()
 	d.append_array(Pacote.u32be(npc))
 	for i in 3:
 		d.append_array(Pacote.u32be(0))
 	d.append_array(Pacote.u16be(0xc6))
-	conexao.enviar(0x06, 0x2b if armazem_conta else 0x1c, d)
+	if armazem_modo == 2:
+		conexao.enviar(0x0c, 0x0e, d)
+	else:
+		conexao.enviar(0x06, 0x2b if armazem_modo == 1 else 0x1c, d)
 
 func armazem_guardar(c: int, sl: int, item: int, qtd: int, casa: int) -> void:
 	var d := _eid()
@@ -973,7 +1005,10 @@ func armazem_guardar(c: int, sl: int, item: int, qtd: int, casa: int) -> void:
 	d.append_array(Pacote.u32be(0)); d.append_array(Pacote.u32be(qtd))
 	d.append_array(Pacote.u32be(casa))
 	d.append_array(Pacote.u16be(0))
-	conexao.enviar(0x06, 0x29 if armazem_conta else 0x1a, d)
+	if armazem_modo == 2:
+		conexao.enviar(0x0c, 0x0c, d)
+	else:
+		conexao.enviar(0x06, 0x29 if armazem_modo == 1 else 0x1a, d)
 
 func armazem_tirar(casa: int) -> void:
 	var d := _eid()
@@ -981,7 +1016,10 @@ func armazem_tirar(casa: int) -> void:
 	d.append_array(Pacote.u32be(casa))
 	d.append_array(PackedByteArray([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]))
 	d.append_array(Pacote.u16be(0))
-	conexao.enviar(0x06, 0x2a if armazem_conta else 0x1b, d)
+	if armazem_modo == 2:
+		conexao.enviar(0x0c, 0x0d, d)
+	else:
+		conexao.enviar(0x06, 0x2a if armazem_modo == 1 else 0x1b, d)
 
 ## tira todas as ligacoes de sinais de uma tela que esta saindo
 func desligar(obj: Object) -> void:
