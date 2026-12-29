@@ -20,8 +20,8 @@ PACOTES = {
     'personagens': {'pastas': ['modelos/personagem', 'modelos/roupa'], 'arquivos': ['dados/roupas.json'],
                     'titulo': 'Personagens e roupas'},
     'npcs': {'pastas': ['modelos/npc'], 'arquivos': ['dados/npcs.json'], 'titulo': 'Monstros e NPCs'},
-    'itens': {'pastas': ['telas/arte/icones'], 'arquivos': ['dados/itens.json', 'dados/missoes.json', 'dados/mapa_npcs.json',
-              'dados/npc_funcoes.json', 'dados/lojas.json', 'dados/itens_attr.json', 'dados/artesanato.json', 'dados/npc_extras.json'], 'titulo': 'Itens, missoes e lojas'},
+    'itens': {'pastas': ['telas/arte/icones', 'telas/arte/habilidades'], 'arquivos': ['dados/itens.json', 'dados/missoes.json', 'dados/mapa_npcs.json',
+              'dados/npc_funcoes.json', 'dados/lojas.json', 'dados/itens_attr.json', 'dados/artesanato.json', 'dados/npc_extras.json', 'dados/habilidades.json'], 'titulo': 'Itens, missoes e lojas'},
 }
 RECURSO = ('.png', '.glb', '.tscn', '.tres', '.gdshader', '.jpg', '.ogg', '.wav', '.gd')
 VERSAO_APK = None

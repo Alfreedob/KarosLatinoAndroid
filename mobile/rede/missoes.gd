@@ -92,3 +92,35 @@ static func extras() -> Dictionary:
 		var j = _json("res://dados/npc_extras.json")
 		_ext = j if j is Dictionary else {"tp": {}, "classe": [], "flores": [], "peixe": {}, "troca": {}}
 	return _ext
+
+## habilidades (dados/habilidades.json): h {id: [nome, textura, linha, coluna, tipo, classe, max, [nivel pedido], [descricao]]},
+## arv {classe: [[id, x, y, [pre-requisitos]]]}
+static var _hab := {}
+static var _hab_tex := {}
+static var _hab_ic := {}
+static func habilidades() -> Dictionary:
+	if _hab.is_empty():
+		var j = _json("res://dados/habilidades.json")
+		_hab = j if j is Dictionary else {"h": {}, "arv": {}, "tex": []}
+	return _hab
+static func hab(sid: int) -> Array:
+	return habilidades()["h"].get(str(sid), [])
+## icone da habilidade (grade de 32 px; apagado = a terceira linha do grupo, como no PC)
+static func hab_icone(sid: int, apagado := false) -> Texture2D:
+	var k := sid * 2 + (1 if apagado else 0)
+	if _hab_ic.has(k):
+		return _hab_ic[k]
+	var h := hab(sid)
+	if h.is_empty():
+		return null
+	var t := int(h[1])
+	if not _hab_tex.has(t):
+		var c := "res://telas/arte/habilidades/%d.png" % t
+		_hab_tex[t] = load(c) if ResourceLoader.exists(c) else null
+	if _hab_tex[t] == null:
+		return null
+	var a := AtlasTexture.new()
+	a.atlas = _hab_tex[t]
+	a.region = Rect2(int(h[3]) * 32, (int(h[2]) * 3 + (2 if apagado else 0)) * 32, 32, 32)
+	_hab_ic[k] = a
+	return a

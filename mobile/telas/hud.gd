@@ -339,7 +339,8 @@ func arrastar(v: Dictionary, de: String):
 		_arrasto.hud = self
 		add_child(_arrasto)
 	move_child(_arrasto, -1)
-	_arrasto.item = int(v["item"])
+	_arrasto.item = int(v.get("item", 0))
+	_arrasto.hab = int(v.get("hab", 0))
 	_arrasto.queue_redraw()
 
 func arrasto_em(_p: Vector2):
@@ -353,10 +354,18 @@ func _sobre(nome: String, p: Vector2) -> bool:
 func soltar(p: Vector2):
 	if _arrasto:
 		_arrasto.item = 0
+		_arrasto.hab = 0
 		_arrasto.queue_redraw()
 	var v := _arr_v
 	_arr_v = {}
 	if v.is_empty():
+		return
+	if _arr_de == "habilidades":
+		# habilidade no atalho: [id, 9, 0] como o PC (sacola 9 = habilidade)
+		for i in 9:
+			if p.distance_to(atalhos._centro(i)) < Atalhos.R * S():
+				Jogo.atalho_por(atalhos.barra * 12 + i, int(v["hab"]), 9, 0)
+				return
 		return
 	if _arr_de == "armazem":
 		if _sobre("inventario", p):
@@ -493,6 +502,8 @@ func abrir(nome: String, dados := {}):
 			j = JanelaClasse.new()
 		"slots":
 			j = JanelaSlots.new()
+		"habilidades":
+			j = JanelaHabilidades.new()
 		"pessoa":
 			j = JanelaPessoa.new()
 		"item":
@@ -502,7 +513,7 @@ func abrir(nome: String, dados := {}):
 		"confirma":
 			j = JanelaConfirma.new()
 		_:
-			mundo.aviso_rapido({"habilidades": "Janela de habilidades"}.get(nome, nome) + ": em breve.")
+			mundo.aviso_rapido(nome + ": em breve.")
 			return
 	j.hud = self
 	j.nome = nome
@@ -1178,7 +1189,11 @@ class Atalhos extends Control:
 					hud.texto(self, f, c + Vector2(-r * 0.7, r * 0.62), str(n), int(12 * s), Color.WHITE if n > 0 else Color(1, 0.4, 0.3),
 						r * 1.4, HORIZONTAL_ALIGNMENT_RIGHT)
 				else:
-					hud.texto(self, f, c + Vector2(-r, 5 * s), "Hab.", int(13 * s), Color(1, 0.95, 0.8), r * 2, HORIZONTAL_ALIGNMENT_CENTER)
+					var hi: Texture2D = hud.Missoes.hab_icone(int(at[k][0]))
+					if hi:
+						draw_texture_rect(hi, Rect2(c - Vector2(r, r) * 0.62, Vector2(r, r) * 1.24), false)
+					else:
+						hud.texto(self, f, c + Vector2(-r, 5 * s), "Hab.", int(13 * s), Color(1, 0.95, 0.8), r * 2, HORIZONTAL_ALIGNMENT_CENTER)
 			hud.texto(self, f, c + Vector2(-r * 0.55, -r * 0.35), ("" if barra == 0 else "A") + str(i + 1), int(12 * s), Color(1, 1, 1, 0.75))
 
 # ---------------------------------------------------------------- janela do personagem (slots do PC)
@@ -1769,13 +1784,14 @@ class Grade extends Control:
 class Arrasto extends Control:
 	var hud
 	var item := 0
+	var hab := 0
 	func _ready():
 		mouse_filter = MOUSE_FILTER_IGNORE
 		set_anchors_preset(PRESET_FULL_RECT)
 	func _draw():
-		if item == 0:
+		if item == 0 and hab == 0:
 			return
-		var ic: Texture2D = hud.Itens.icone(item)
+		var ic: Texture2D = hud.Missoes.hab_icone(hab) if hab else hud.Itens.icone(item)
 		var t: float = 56.0 * hud.S()
 		var p := get_global_mouse_position()
 		if ic:
@@ -3667,3 +3683,202 @@ class JanelaSlots extends Janela:
 			0x23d: "Transferência falhada."}
 		hud.mundo.aviso_rapido(t.get(cod, "Código %d" % cod))
 		_conferir()
+
+
+# ================================================================ habilidades (PC: arvore SkillTree_<classe>.lod)
+## Esquerda: a arvore da classe com os icones nos lugares do PC (x, y do SkillTree) e as linhas dos pre-requisitos;
+## apagado = ainda nao aprendeu. Rola com o dedo. Direita: nome, nivel, nivel pedido, descricao e Aprender / Subir.
+## Pontos livres embaixo. Segurar e arrastar um icone aprendido ate um atalho poe a habilidade no atalho.
+class JanelaHabilidades extends Janela:
+	var arv: ArvoreHab
+	var info: RichTextLabel
+	var btn: Button
+	var pts: Label
+	var sel := 0
+	func _init():
+		titulo = "Habilidades"
+		tam = Vector2(700, 520)
+	func montar():
+		var sc := ScrollContainer.new()
+		sc.size = Vector2(300, corpo.size.y)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		corpo.add_child(sc)
+		arv = ArvoreHab.new()
+		arv.j = self
+		arv.sc = sc
+		sc.add_child(arv)
+		var f := ColorRect.new()
+		f.color = Color(0, 0, 0, 0.35)
+		f.position = Vector2(310, 0)
+		f.size = Vector2(corpo.size.x - 310, corpo.size.y - 90)
+		corpo.add_child(f)
+		info = RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.position = Vector2(318, 6)
+		info.size = Vector2(corpo.size.x - 326, corpo.size.y - 100)
+		info.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(info)
+		pts = Label.new()
+		pts.position = Vector2(312, corpo.size.y - 82)
+		pts.add_theme_font_size_override("font_size", 16)
+		pts.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+		corpo.add_child(pts)
+		btn = botao("Aprender", 150)
+		btn.position = Vector2(310, corpo.size.y - 44)
+		btn.pressed.connect(_aprender)
+		corpo.add_child(btn)
+		hud.Jogo.habilidades_mudaram.connect(atualizar)
+		hud.Jogo.resposta_npc.connect(func(tp, cod, _v):
+			if tp == "habilidade" and cod != 0x24:
+				hud.mundo.aviso_rapido("Pontos de habilidade insuficientes."))
+		atualizar()
+	func nos() -> Array:
+		var A: Dictionary = hud.Missoes.habilidades()["arv"]
+		var c: int = hud.Jogo.classe
+		for k in [c, (c / 10) * 10, (c / 100) * 100]:
+			if A.has(str(k)):
+				return A[str(k)]
+		return []
+	func pode(sid: int, pre: Array) -> String:
+		var J = hud.Jogo
+		var h: Array = hud.Missoes.hab(sid)
+		var lv: int = int(J.habilidades.get(sid, 0))
+		if h.size() < 9:
+			return "?"
+		if lv >= int(h[6]):
+			return "Nível máximo."
+		for p in pre:
+			if not J.habilidades.has(int(p)):
+				return "Precisa aprender antes: %s." % String(hud.Missoes.hab(int(p))[0])
+		var pedido: int = int(h[7][lv]) if lv < h[7].size() else 0
+		if J.nivel < pedido:
+			return "Precisa do nível %d." % pedido
+		if J.pontos_hab <= 0:
+			return "Sem pontos de habilidade."
+		return ""
+	func atualizar():
+		if info == null:
+			return
+		var J = hud.Jogo
+		pts.text = "Pontos de habilidade: %d" % J.pontos_hab
+		arv.queue_redraw()
+		var lista := nos()
+		if sel == 0 and not lista.is_empty():
+			sel = int(lista[0][0])
+		var pre := []
+		for n in lista:
+			if int(n[0]) == sel:
+				pre = n[3]
+		var h: Array = hud.Missoes.hab(sel)
+		if h.size() < 9:
+			info.text = "[color=#bbbbbb]Sem habilidades para esta classe.[/color]"
+			btn.visible = false
+			return
+		var lv: int = int(J.habilidades.get(sel, 0))
+		var mx: int = int(h[6])
+		var tipo := "Passiva" if int(h[4]) == 0 else "Ativa"
+		var t := "[color=#ffe8a0][b]%s[/b][/color]  (%s)\nNível: %d / %d\n" % [h[0], tipo, lv, mx]
+		if lv > 0 and lv <= h[8].size():
+			t += "\n%s\n" % h[8][lv - 1]
+		if lv < mx:
+			var pedido: int = int(h[7][lv]) if lv < h[7].size() else 0
+			t += "\n[color=#ffd890]Próximo nível (%d):[/color] nível do personagem %d\n%s" % [lv + 1, pedido, h[8][lv] if lv < h[8].size() else ""]
+		if not pre.is_empty():
+			t += "\n\n[color=#ffd890]Pré-requisito:[/color]"
+			for p in pre:
+				t += "\n  [color=%s]%s[/color]" % ["#90ff90" if J.habilidades.has(int(p)) else "#ff7060", hud.Missoes.hab(int(p))[0]]
+		if lv > 0 and int(h[4]) != 0:
+			t += "\n\n[color=#bbbbbb]Segure e arraste o ícone até um atalho.[/color]"
+		info.text = t
+		btn.visible = lv < mx
+		btn.text = "Aprender" if lv == 0 else "Subir nível"
+		btn.disabled = pode(sel, pre) != ""
+		btn.tooltip_text = pode(sel, pre)
+	func _aprender():
+		var pre := []
+		for n in nos():
+			if int(n[0]) == sel:
+				pre = n[3]
+		var r := pode(sel, pre)
+		if r != "":
+			hud.mundo.aviso_rapido(r)
+			return
+		hud.Jogo.habilidade_aprender(sel)
+
+## a arvore desenhada: icones de 32 px do PC em escala 1.25, linhas dos pre-requisitos; toque escolhe,
+## segurar e arrastar leva ao atalho; arrastar na vertical rola.
+class ArvoreHab extends Control:
+	var j
+	var sc: ScrollContainer
+	const K := 1.25
+	var _dedo := -1
+	var _p0 := Vector2.ZERO
+	var _modo := 0          # 0 nada, 1 tocou num icone, 2 rolando, 3 arrastando habilidade
+	var _sid := 0
+	var _t0 := 0
+	func _ready():
+		mouse_filter = MOUSE_FILTER_PASS
+		var alto := 0.0
+		for n in j.nos():
+			alto = maxf(alto, float(n[2]) + 40)
+		custom_minimum_size = Vector2(290, alto * K + 10)
+	func _no_em(p: Vector2) -> int:
+		var l := p - global_position
+		l /= get_global_transform().get_scale()
+		for n in j.nos():
+			if Rect2(Vector2(float(n[1]), float(n[2])) * K, Vector2(32, 32) * K).has_point(l):
+				return int(n[0])
+		return 0
+	func _input(e):
+		if e is InputEventScreenTouch:
+			if e.pressed and sc.get_global_rect().has_point(e.position):
+				_dedo = e.index
+				_p0 = e.position
+				_sid = _no_em(e.position)
+				_modo = 1 if _sid else 2
+				_t0 = Time.get_ticks_msec()
+			elif not e.pressed and e.index == _dedo:
+				if _modo == 1 and _sid:
+					j.sel = _sid
+					j.atualizar()
+				elif _modo == 3:
+					j.hud.soltar(e.position)
+				_dedo = -1
+				_modo = 0
+		elif e is InputEventScreenDrag and e.index == _dedo:
+			var dd: Vector2 = e.position - _p0
+			if _modo == 1 and dd.length() > 12:
+				var lv: int = int(j.hud.Jogo.habilidades.get(_sid, 0))
+				var h: Array = j.hud.Missoes.hab(_sid)
+				if lv > 0 and h.size() > 4 and int(h[4]) != 0 and (Time.get_ticks_msec() - _t0 > 250 or absf(dd.x) > absf(dd.y)):
+					_modo = 3
+					j.hud.arrastar({"hab": _sid}, "habilidades")
+				else:
+					_modo = 2
+			if _modo == 2:
+				sc.scroll_vertical -= int(e.relative.y / maxf(0.1, get_global_transform().get_scale().y))
+			elif _modo == 3:
+				j.hud.arrasto_em(e.position)
+	func _draw():
+		var J = j.hud.Jogo
+		var f := get_theme_default_font()
+		var pos := {}
+		for n in j.nos():
+			pos[int(n[0])] = Vector2(float(n[1]), float(n[2])) * K + Vector2(16, 16) * K
+		for n in j.nos():
+			for p in n[3]:
+				if pos.has(int(p)):
+					draw_line(pos[int(p)], pos[int(n[0])], Color(0.8, 0.65, 0.35, 0.8) if J.habilidades.has(int(p)) else Color(0.4, 0.4, 0.4, 0.6), 3)
+		for n in j.nos():
+			var sid := int(n[0])
+			var r := Rect2(Vector2(float(n[1]), float(n[2])) * K, Vector2(32, 32) * K)
+			var lv: int = int(J.habilidades.get(sid, 0))
+			draw_rect(r.grow(3), Color(0.05, 0.04, 0.03, 0.9))
+			var ic: Texture2D = j.hud.Missoes.hab_icone(sid, lv == 0)
+			if ic:
+				draw_texture_rect(ic, r, false)
+			draw_rect(r.grow(3), Color(1, 0.85, 0.3) if sid == j.sel else Color(0.55, 0.45, 0.3), false, 2)
+			var h: Array = j.hud.Missoes.hab(sid)
+			var mx: int = int(h[6]) if h.size() > 6 else 1
+			j.hud.texto(self, f, r.position + Vector2(-4, r.size.y + 13), "%d/%d" % [lv, mx], 12,
+				Color(0.6, 1, 0.6) if lv > 0 else Color(0.75, 0.75, 0.75), r.size.x + 8, HORIZONTAL_ALIGNMENT_CENTER)

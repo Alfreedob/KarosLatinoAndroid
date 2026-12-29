@@ -34,6 +34,7 @@ signal artesanato_feito(receita: int, codigo: int)   # 06/16
 signal amigos_mudaram                          # 03/0e, 03/0d
 signal guilda_mudou                            # 0c/00, 0c/01, 0c/05, 0c/07
 signal convite(tipo: String, d: Dictionary)
+signal habilidades_mudaram                     # 05/05 lista, 05/06 aprendeu, 05/07 subiu, 08/01 pontos
 signal correio_mudou                           # 10/02 lista, 10/01 carta aberta, 10/08 anexos pegos
 signal resposta_npc(tipo: String, codigo: int, valor: int)   # 06/14 troca, 06/18 flores, 08/03 classe    # "grupo" 03/03, "amigo" 03/0c, "guilda" 0c/04: pedir Sim/Nao
 
@@ -85,6 +86,8 @@ var armazem_cap := 0
 var fletta := [0, 0, 0]              # 08/01 +51 atual, +55 preciso, +59 pontos
 var conta_pk := 0                    # 08/01 +95
 var moral := 0                       # 08/01 +39 (PK/heroi)
+var habilidades := {}                # 05/05: id -> nivel (as que o personagem tem)
+var pontos_hab := 0                  # 08/01 +87
 var ranque := 0                      # etapa dentro da classe (classChange: 0, 1, 2)
 var cartas := []                     # 10/02: [{id, de, tema, data, tipo, lida, dias, anexo}]
 var carta := {}                      # 10/01: {id, tipo, de, tema, texto, data, ouro, itens [[item, qtd]]}
@@ -196,6 +199,9 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			experiencia = d.decode_u64(63)
 			exp_proximo = d.decode_u64(71)
 			fletta = [d.decode_u32(51), d.decode_u32(55), d.decode_u32(59)]
+			if d.size() >= 91:
+				pontos_hab = d.decode_u32(87)          # +87 pontos de habilidade livres
+				habilidades_mudaram.emit()
 			moral = d.decode_s32(39)
 			if d.size() >= 99:
 				conta_pk = d.decode_u32(95)
@@ -293,6 +299,25 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			if modo == 4:
 				aviso_sistema.emit("%s em linha." % nm)
 		amigos_mudaram.emit()
+	elif cat == 0x05 and sub == 0x05 and d.size() >= 6:
+		# 05/05 lista: eid BE, n BE16, n x id u32 LE, n x nivel u32 LE
+		var n := (d[4] << 8) | d[5]
+		if d.size() >= 6 + 8 * n:
+			habilidades.clear()
+			for i in n:
+				habilidades[Pacote.ler_u32le(d, 6 + 4 * i)] = Pacote.ler_u32le(d, 6 + 4 * n + 4 * i)
+			habilidades_mudaram.emit()
+	elif cat == 0x05 and (sub == 0x06 or sub == 0x07) and d.size() >= 10:
+		# 05/06 aprender: eid, id, codigo (+8); 05/07 subir: eid, id, nivel novo (+8), codigo (+12). 0x24 ok, 0x25 sem pontos
+		var sid := Pacote.ler_u32be(d, 4)
+		var co := 8 if sub == 0x06 else 12
+		if d.size() >= co + 2:
+			var cod := (d[co] << 8) | d[co + 1]
+			if cod == 0x24:
+				habilidades[sid] = 1 if sub == 0x06 else Pacote.ler_u32be(d, 8)
+				pontos_hab = maxi(0, pontos_hab - 1)
+			resposta_npc.emit("habilidade", cod, sid)
+			habilidades_mudaram.emit()
 	elif cat == 0x10 and sub == 0x02 and d.size() >= 16:
 		# 10/02 lista de cartas: u32 0, paginas, n, 0; cada: id, u16 1, u16 1001, de\0, tema\0, ano, mes, dia, u16 tipo, lida, 0, dias, anexo
 		cartas.clear()
@@ -1391,6 +1416,18 @@ func mudar_classe(nova: int, rq: int) -> void:
 	d.append_array(Pacote.u32be(rq))
 	d.append_array(Pacote.u16be(0x11a))
 	conexao.enviar(0x08, 0x03, d)
+
+## 05/06 aprender habilidade: eid, id, u16 0; 05/07 subir: eid, id, nivel atual, u16 0
+func habilidade_aprender(sid: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(sid))
+	if habilidades.has(sid):
+		d.append_array(Pacote.u32be(int(habilidades[sid])))
+		d.append_array(Pacote.u16be(0))
+		conexao.enviar(0x05, 0x07, d)
+	else:
+		d.append_array(Pacote.u16be(0))
+		conexao.enviar(0x05, 0x06, d)
 
 ## janelas de equipamento: v = registros do inventario escolhidos ({c, s, item})
 func _cci(v: Dictionary) -> PackedByteArray:
