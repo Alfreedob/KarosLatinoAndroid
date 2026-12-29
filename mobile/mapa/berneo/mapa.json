@@ -1,0 +1,69 @@
+{
+ "mapa": "berneo",
+ "tamanho_bloco": 5120.0,
+ "blocos": [
+  {
+   "bloco": 0,
+   "coluna": 0,
+   "linha": 0,
+   "altura_min": 510.0,
+   "altura_max": 2350.474609375
+  },
+  {
+   "bloco": 1,
+   "coluna": 1,
+   "linha": 0,
+   "altura_min": 507.23980712890625,
+   "altura_max": 1477.007080078125
+  },
+  {
+   "bloco": 128,
+   "coluna": 0,
+   "linha": 2,
+   "altura_min": 507.6094055175781,
+   "altura_max": 1975.0345458984375
+  },
+  {
+   "bloco": 129,
+   "coluna": 1,
+   "linha": 2,
+   "altura_min": 510.3359069824219,
+   "altura_max": 1994.922607421875
+  },
+  {
+   "bloco": 130,
+   "coluna": 2,
+   "linha": 2,
+   "altura_min": 737.2756958007812,
+   "altura_max": 2140.8671875
+  },
+  {
+   "bloco": 2,
+   "coluna": 2,
+   "linha": 0,
+   "altura_min": 625.0327758789062,
+   "altura_max": 2558.8134765625
+  },
+  {
+   "bloco": 64,
+   "coluna": 0,
+   "linha": 1,
+   "altura_min": 500.8096008300781,
+   "altura_max": 1969.1162109375
+  },
+  {
+   "bloco": 65,
+   "coluna": 1,
+   "linha": 1,
+   "altura_min": 511.0864562988281,
+   "altura_max": 1473.398193359375
+  },
+  {
+   "bloco": 66,
+   "coluna": 2,
+   "linha": 1,
+   "altura_min": 642.9451293945312,
+   "altura_max": 2710.880859375
+  }
+ ]
+}

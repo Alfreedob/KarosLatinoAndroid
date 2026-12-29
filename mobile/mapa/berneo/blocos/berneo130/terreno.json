@@ -1,0 +1,46 @@
+{
+ "celula": 40.0,
+ "tamanho": 5120.0,
+ "camadas": [
+  {
+   "textura": "res://mapa/berneo/texturas/asmara_03_02.png",
+   "original": "berneo\\Map\\ASMARA_03_02.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/berneo_rock_100.png",
+   "original": "berneo\\Map\\berneo_rock_100.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_ground_mixb04.png",
+   "original": "berneo\\Map\\terraintile_ground_mixb04.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_ground_001.png",
+   "original": "berneo\\Map\\terraintile_ground_001.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/asmara_03_01.png",
+   "original": "berneo\\Map\\ASMARA_03_01.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_ground_mix01.png",
+   "original": "berneo\\Map\\Terraintile_Ground_Mix01.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_ground_105.png",
+   "original": "berneo\\Map\\terraintile_ground_105.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_wall_003.png",
+   "original": "berneo\\Map\\terraintile_wall_003.dds",
+   "repeticao": 5.333333492279053
+  }
+ ]
+}

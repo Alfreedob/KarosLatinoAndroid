@@ -1,0 +1,14 @@
+[remap]
+
+importer="texture"
+type="CompressedTexture2D"
+
+[deps]
+
+source_file="res://mapa/berneo/texturas/t_farm_001.png"
+
+[params]
+
+compress/mode=2
+mipmaps/generate=true
+detect_3d/compress_to=0

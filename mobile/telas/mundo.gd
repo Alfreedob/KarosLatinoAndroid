@@ -1,0 +1,285 @@
+extends Node3D
+## Etapa 2: o personagem no mapa de verdade. Joystick anda, arrastar na direita gira a camera.
+## O movimento vai ao servidor no mesmo formato do PC (04/01): quem estiver no PC ve o personagem andando.
+const ENVIO := 0.4              # a cada quanto tempo manda a posicao enquanto anda (o PC manda ~0.3-0.5 s)
+const FRENTE := 200.0           # o "para onde" do 04/01 fica ~200 unidades a frente (igual ao PC)
+var terreno
+var eu: Node3D
+var cam: Camera3D
+var joy
+var hud: Label
+var aviso: Label
+var yaw := 0.0
+var pitch := 0.45
+var dist := 9.0
+var _dedo_cam := -1
+var _envio := 0.0
+var _andando := false
+var _dir_env := Vector2.ZERO
+var marcas := {}                # id -> Node3D
+var _aranha := preload("res://modelos/aranha.glb")
+const ARANHA_NPC := 1001801     # Aranha pequena (nivel 1) de Berneo
+
+func _ready():
+	var w := get_window()
+	w.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	w.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+	var nat := DisplayServer.screen_get_size() if OS.has_feature("mobile") else w.size
+	w.content_scale_size = Vector2i(int(nat.x * 0.75), int(nat.y * 0.75))   # 75%: decidido no teste do Redmi
+	_ceu()
+	cam = Camera3D.new()
+	cam.far = 3000
+	add_child(cam)
+	eu = _boneco(Color(0.3, 0.9, 0.4), Jogo.nome)
+	add_child(eu)
+	_interface()
+	Jogo.mapa_mudou.connect(_mapa)
+	Jogo.minha_posicao.connect(_posicionar)
+	Jogo.entidade_apareceu.connect(_apareceu)
+	Jogo.entidade_moveu.connect(func(id): pass)
+	Jogo.entidade_sumiu.connect(_sumiu)
+	Jogo.erro.connect(func(t): aviso.text = "Conexao: " + t)
+	if Jogo.mapa_id:
+		_mapa(Jogo.mapa_id)
+	for id in Jogo.entidades:
+		_apareceu(id)
+	if "--entrar" in OS.get_cmdline_user_args():
+		_teste()
+
+func _teste():
+	# teste automatico: anda 2 s para frente, para, tira foto e fecha
+	await get_tree().create_timer(2.0).timeout
+	dist = 14.0
+	pitch = 0.6
+	yaw = 0.6
+	await get_tree().create_timer(0.5).timeout
+	get_viewport().get_texture().get_image().save_png("/tmp/mundo0.png")
+	Input.action_press("ui_up")
+	await get_tree().create_timer(2.0).timeout
+	Input.action_release("ui_up")
+	await get_tree().create_timer(1.5).timeout
+	print("POS FINAL ", Jogo.pos, " entidades ", Jogo.entidades.size())
+	get_viewport().get_texture().get_image().save_png("/tmp/mundo.png")
+	get_tree().quit()
+
+func _ceu():
+	var luz := DirectionalLight3D.new()
+	luz.rotation_degrees = Vector3(-55, 35, 0)
+	add_child(luz)
+	var env := WorldEnvironment.new()
+	env.environment = Environment.new()
+	env.environment.background_mode = Environment.BG_COLOR
+	env.environment.background_color = Color(0.62, 0.76, 0.9)
+	env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.environment.ambient_light_color = Color(0.7, 0.7, 0.7)
+	env.environment.fog_enabled = true
+	env.environment.fog_light_color = Color(0.62, 0.76, 0.9)
+	env.environment.fog_density = 0.004
+	add_child(env)
+
+func _interface():
+	var tela := CanvasLayer.new()
+	add_child(tela)
+	joy = preload("res://telas/joystick.gd").new()
+	joy.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tela.add_child(joy)
+	hud = Label.new()
+	hud.position = Vector2(16, 10)
+	_contorno(hud, 22)
+	tela.add_child(hud)
+	aviso = Label.new()
+	aviso.position = Vector2(16, 44)
+	_contorno(aviso, 24)
+	aviso.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+	aviso.text = "Entrando no mundo..."
+	tela.add_child(aviso)
+	var sair := Button.new()
+	sair.text = "  Sair  "
+	sair.add_theme_font_size_override("font_size", 24)
+	sair.focus_mode = Control.FOCUS_NONE
+	sair.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	sair.position = Vector2(-150, 12)
+	sair.pressed.connect(_sair)
+	tela.add_child(sair)
+
+func _contorno(l: Label, tam: int):
+	l.add_theme_font_size_override("font_size", tam)
+	l.add_theme_color_override("font_outline_color", Color.BLACK)
+	l.add_theme_constant_override("outline_size", 6)
+
+func _boneco(cor: Color, texto: String) -> Node3D:
+	var n := Node3D.new()
+	var m := MeshInstance3D.new()
+	var c := CapsuleMesh.new()
+	c.radius = 0.35
+	c.height = 1.7
+	m.mesh = c
+	m.position.y = 0.85
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = cor
+	m.material_override = mat
+	n.add_child(m)
+	var l := Label3D.new()
+	l.text = texto
+	l.position.y = 2.2
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.font_size = 48
+	l.outline_size = 10
+	l.pixel_size = 0.012
+	l.no_depth_test = true
+	l.name = "nome"
+	n.add_child(l)
+	return n
+
+# ---------- mapa e posicao ----------
+func _mapa(m: int):
+	if terreno:
+		terreno.queue_free()
+		terreno = null
+	for id in marcas.keys():
+		_sumiu(id)
+	var nm: String = Jogo.MAPAS.get(m, "")
+	terreno = preload("res://mapa_terreno.gd").new()
+	add_child(terreno)
+	if nm == "" or not terreno.carregar(nm):
+		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto so Berneo." % m
+	else:
+		aviso.text = ""
+	if Jogo.no_mundo:
+		_posicionar()
+	# cena pronta: o servidor responde com a posicao salva e os monstros por perto (igual ao PC)
+	await get_tree().process_frame
+	Jogo.cena_pronta()
+
+func _posicionar():
+	var p := Jogo.pos
+	var h = terreno.altura(p.x, p.y) if terreno else null
+	if h != null:
+		p.z = h
+		Jogo.pos = p
+	eu.position = terreno.para_godot(p.x, p.y, p.z) if terreno else Vector3.ZERO
+	if aviso.text == "Entrando no mundo...":
+		aviso.text = ""
+
+# ---------- outros jogadores e monstros ----------
+func _apareceu(id: int):
+	var e: Dictionary = Jogo.entidades[id]
+	if marcas.has(id):
+		marcas[id].queue_free()
+	var n: Node3D
+	if e["tipo"] == 1 and e["npc"] == ARANHA_NPC:
+		n = Node3D.new()
+		var a: Node3D = _aranha.instantiate()
+		a.scale = Vector3.ONE * 0.6 * 0.1
+		a.name = "modelo"
+		n.add_child(a)
+		var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
+		if ap:
+			ap.play("004_IDL1")
+	elif e["tipo"] == 1:
+		n = _boneco(Color(0.9, 0.3, 0.25), "Nv %d" % e["nivel"])
+		n.scale = Vector3.ONE * 0.7
+	else:
+		n = _boneco(Color(0.35, 0.55, 1.0), "%s  Nv %d" % [e["nome"], e["nivel"]])
+	add_child(n)
+	marcas[id] = n
+	n.position = _chao(e["pos"])
+
+func _sumiu(id: int):
+	if marcas.has(id):
+		marcas[id].queue_free()
+		marcas.erase(id)
+
+func _chao(p: Vector3) -> Vector3:
+	var h = terreno.altura(p.x, p.y) if terreno else null
+	return preload("res://mapa_terreno.gd").para_godot(p.x, p.y, h if h != null else p.z)
+
+func _mover_outros(d: float):
+	for id in marcas:
+		var e = Jogo.entidades.get(id)
+		if e == null:
+			continue
+		var n: Node3D = marcas[id]
+		var alvo := _chao(e["destino"])
+		var vel: float = 15.0 if e["modo"] == 1 else 6.0          # m/s no Godot (150 / 60 unidades do jogo)
+		var dif := alvo - n.position
+		dif.y = 0
+		var anda: bool = dif.length() > 0.05 and e["modo"] != 2
+		if e["modo"] == 2:
+			n.position = alvo
+		elif anda:
+			n.position += dif.normalized() * minf(vel * d, dif.length())
+			n.position.y = _chao(Vector3(n.position.x / 0.1, -n.position.z / 0.1, 0)).y
+			n.rotation.y = atan2(dif.x, dif.z)
+		var a = n.get_node_or_null("modelo")
+		if a:
+			var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
+			var quer := "007_FMV1" if anda else "004_IDL1"
+			if ap and ap.current_animation != quer:
+				ap.play(quer)
+
+# ---------- meu movimento ----------
+func _process(d: float):
+	_mover_outros(d)
+	if not Jogo.no_mundo or terreno == null:
+		_camera()
+		return
+	var v: Vector2 = joy.vetor
+	var k := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
+	if k.length() > 0.1:
+		v = k.limit_length(1.0)
+	var p := Jogo.pos
+	if v.length() > 0.2:
+		# direcao relativa a camera: frente da camera = para onde o boneco vai
+		var f := Vector2(-sin(yaw), -cos(yaw))        # frente no Godot (x, z)
+		var r := Vector2(cos(yaw), -sin(yaw))
+		var g := (r * v.x - f * v.y).normalized()     # direcao no Godot (x, z)
+		var dir := Vector2(g.x, -g.y)                 # no jogo: y = -z do Godot
+		var passo := Jogo.corrida * d
+		var nx := p.x + dir.x * passo
+		var ny := p.y + dir.y * passo
+		var h = terreno.altura(nx, ny)
+		if h != null:
+			p = Vector3(nx, ny, h)
+			Jogo.pos = p
+			eu.rotation.y = atan2(g.x, g.y)
+		_envio -= d
+		if not _andando or _envio <= 0.0 or dir.angle_to(_dir_env) > 0.25 or dir.angle_to(_dir_env) < -0.25:
+			_andando = true
+			_envio = ENVIO
+			_dir_env = dir
+			Jogo.andar(p, Vector3(p.x + dir.x * FRENTE, p.y + dir.y * FRENTE, p.z), 1)
+	elif _andando:
+		_andando = false
+		Jogo.andar(p, p, 2)
+	eu.position = terreno.para_godot(p.x, p.y, p.z)
+	hud.text = "%s  Nv %d   |   Berneo  x %d  y %d   |   %d FPS" % [Jogo.nome, Jogo.nivel, int(p.x), int(p.y), Engine.get_frames_per_second()]
+	_camera()
+
+func _camera():
+	var alvo := eu.position + Vector3(0, 1.5, 0)
+	cam.position = alvo + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	cam.look_at(alvo)
+
+func _input(e):
+	# arrastar na metade direita gira a camera
+	if e is InputEventScreenTouch:
+		if e.pressed and _dedo_cam < 0 and e.position.x > get_viewport().get_visible_rect().size.x * 0.45:
+			_dedo_cam = e.index
+		elif not e.pressed and e.index == _dedo_cam:
+			_dedo_cam = -1
+	elif e is InputEventScreenDrag and e.index == _dedo_cam:
+		yaw -= e.relative.x * 0.008
+		pitch = clampf(pitch + e.relative.y * 0.006, 0.1, 1.3)
+	elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_RIGHT:
+		yaw -= e.relative.x * 0.008
+		pitch = clampf(pitch + e.relative.y * 0.006, 0.1, 1.3)
+
+func _sair():
+	if _andando:
+		Jogo.andar(Jogo.pos, Jogo.pos, 2)
+	Jogo.sair()
+	get_tree().change_scene_to_file("res://telas/inicio.tscn")
+
+func _exit_tree():
+	Jogo.desligar(self)

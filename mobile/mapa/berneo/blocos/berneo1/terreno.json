@@ -1,0 +1,46 @@
+{
+ "celula": 40.0,
+ "tamanho": 5120.0,
+ "camadas": [
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_earth_002.png",
+   "original": "berneo\\Map\\T_Soil_Earth_002.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_earth_005.png",
+   "original": "berneo\\Map\\T_Soil_Earth_005.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_grass_002.png",
+   "original": "berneo\\Map\\T_Soil_Grass_002.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_mix_earth_grass_001.png",
+   "original": "berneo\\Map\\T_Soil_Mix_Earth_Grass_001.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/terraintile_ground_mixb06.png",
+   "original": "berneo\\Map\\terraintile_ground_mixb06.dds",
+   "repeticao": 4.5714287757873535
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_earth_001.png",
+   "original": "berneo\\Map\\T_Soil_Earth_001.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_rock_001.png",
+   "original": "berneo\\Map\\T_Rock_001.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/berneo/texturas/t_soil_earth_003.png",
+   "original": "berneo\\Map\\T_Soil_Earth_003.dds",
+   "repeticao": 16.0
+  }
+ ]
+}

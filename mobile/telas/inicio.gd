@@ -199,14 +199,17 @@ func _listar():
 		b.pressed.connect(func(): escolhido = i; _listar())
 		lista.add_child(b)
 	b_jogar.disabled = escolhido < 0
-	if not Jogo.personagens.is_empty():
+	if not Jogo.personagens.is_empty() and "--entrar" in OS.get_cmdline_user_args() and escolhido < 0:
+		escolhido = 0
+		await get_tree().create_timer(0.3).timeout
 		print("PERSONAGENS: ", Jogo.personagens)
-		_auto_fim()
+		_jogar()
 
 func _jogar():
-	# Etapa 2 liga a entrada de verdade (02/04). Por enquanto abre o teste de Berneo.
-	Jogo.conexao.fechar()
-	get_tree().change_scene_to_file("res://teste_mapa.tscn")
+	# 02/04: entra com o personagem escolhido (o servidor responde com 02/05, 04/02, 04/04 ...)
+	var p: Dictionary = Jogo.personagens[escolhido]
+	Jogo.entrar_mundo(p["eid"], p["nome"], p["nivel"])
+	get_tree().change_scene_to_file("res://telas/mundo.tscn")
 
 func _ao_erro(t: String):
 	l_aviso.text = t
@@ -220,3 +223,6 @@ func _auto_fim():
 		await get_tree().create_timer(0.5).timeout
 		get_viewport().get_texture().get_image().save_png("/tmp/tela_login.png")
 		get_tree().quit()
+
+func _exit_tree():
+	Jogo.desligar(self)

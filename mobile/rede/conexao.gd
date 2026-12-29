@@ -67,7 +67,7 @@ func _process(d: float) -> void:
 	_batida += d
 	if _batida > BATIDA:
 		_batida = 0.0
-		enviar(0x0b, 0x00, PackedByteArray([0, 0, 0, 0]))
+		enviar(0x0b, 0x00, PackedByteArray([0x00, 0x3d, 0x44, 0xff, 0x9b, 0x75, 0xfe, 0x5f, 0x00]))   # igual ao PC
 	var n := tcp.get_available_bytes()
 	if n > 0:
 		var r := tcp.get_data(n)

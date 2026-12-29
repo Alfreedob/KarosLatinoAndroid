@@ -5,6 +5,12 @@ signal personagens_mudaram
 signal erro(texto: String)
 signal entrou_na_lista
 signal login_resposta(ok: bool, texto: String)
+# mundo
+signal mapa_mudou(mapa: int)
+signal minha_posicao                         # o servidor me pos num lugar (04/02 do proprio personagem)
+signal entidade_apareceu(id: int)
+signal entidade_moveu(id: int)
+signal entidade_sumiu(id: int)
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -17,6 +23,17 @@ var papel := ""
 var token := ""
 var canal := 1
 var personagens: Array = []          # [{eid, nome, nivel, classe, ranque}]
+# mundo (Etapa 2)
+const MAPAS := {19003: "berneo"}     # mapas que o celular ja tem convertidos
+var eid := 0                         # personagem que entrou
+var nome := ""
+var nivel := 1
+var mapa_id := 0
+var pos := Vector3.ZERO              # x, y no chao, z altura (unidades do jogo)
+var angulo := 0.0
+var corrida := 150.0                 # velocidade de corrida (04/02 +38)
+var no_mundo := false
+var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
 var _cfg := ConfigFile.new()
@@ -85,8 +102,112 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 		entrou_na_lista.emit()
 	elif cat == 0x02 and sub == 0x01:
 		_cartao(d)
-	elif cat == 0x0b and sub == 0x00:
-		pass
+	elif cat == 0x02 and sub == 0x05:
+		if d.size() >= 118:                  # +114 mapa de entrada (LE)
+			_mudar_mapa(Pacote.ler_u32le(d, 114))
+	elif cat == 0x04 and sub == 0x04:
+		if d.size() >= 8 and Pacote.ler_u32be(d, 0) == eid:
+			_mudar_mapa(Pacote.ler_u32be(d, 4))
+	elif cat == 0x04 and sub == 0x02:
+		_aparecer(d)
+	elif cat == 0x04 and sub == 0x01:
+		_mover(d)
+	elif cat == 0x04 and sub == 0x03:
+		if d.size() >= 5:
+			var id := Pacote.ler_u32be(d, 1) & 0xffff
+			if entidades.erase(id):
+				entidade_sumiu.emit(id)
+
+## escolheu o personagem: 02/04 (+0 eid BE, +4 zeros) - mesmo pacote do cliente de PC
+func entrar_mundo(e: int, nm: String, nv: int) -> void:
+	eid = e
+	nome = nm
+	nivel = nv
+	mapa_id = 0
+	no_mundo = false
+	entidades.clear()
+	var d := Pacote.u32be(eid)
+	d.append_array(PackedByteArray([0, 0, 0, 0]))
+	conexao.enviar(0x02, 0x04, d)
+
+func _mudar_mapa(m: int) -> void:
+	if m != mapa_id:
+		mapa_id = m
+		entidades.clear()
+		mapa_mudou.emit(m)
+
+static func _floats(d: PackedByteArray, o: int) -> Vector3:
+	return Vector3(d.decode_float(o), d.decode_float(o + 4), d.decode_float(o + 8))
+
+## 04/02 aparecer: +1 tipo (0 jogador, 1 monstro/NPC), +2 id LE, +6 posicao 3 x f32, +18 angulo,
+## +38 corrida, +50 nivel u16, +0x40 npc (monstro), +253 tamanho do nome e +254 nome UTF-8 (jogador)
+func _aparecer(d: PackedByteArray) -> void:
+	if d.size() < 60:
+		return
+	var tipo := d[1]
+	var id := Pacote.ler_u32le(d, 2)
+	var p := _floats(d, 6)
+	if tipo == 0 and id == eid:
+		pos = p
+		angulo = d.decode_float(18)
+		var v := d.decode_float(38)
+		if v > 10.0 and v < 2000.0:
+			corrida = v
+		no_mundo = true
+		minha_posicao.emit()
+		return
+	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0}
+	if tipo == 0 and d.size() > 254:
+		var n := mini(d[253], d.size() - 254)
+		e["nome"] = d.slice(254, 254 + n).get_string_from_utf8()
+	elif d.size() >= 0x48:
+		e["npc"] = Pacote.ler_u32le(d, 0x40)
+	var k := id & 0xffff
+	entidades[k] = e
+	entidade_apareceu.emit(k)
+
+## 04/01 mover: +0 tipo, +1 modo (0 anda, 1 corre, 2 para, 3-5 pulo), +2 id BE, +6 de, +18 para, +30 angulo
+func _mover(d: PackedByteArray) -> void:
+	if d.size() < 34:
+		return
+	var k := Pacote.ler_u32be(d, 2) & 0xffff
+	if not entidades.has(k):
+		return
+	var e: Dictionary = entidades[k]
+	e["pos"] = _floats(d, 6)
+	e["destino"] = _floats(d, 18)
+	e["modo"] = d[1]
+	entidade_moveu.emit(k)
+
+## 04/00: a cena esta pronta (mesmo do PC: +0 0, +1 eid BE, +5 x y z, +17 angulo, +21 0)
+func cena_pronta() -> void:
+	var d := PackedByteArray([0])
+	d.append_array(Pacote.u32be(eid))
+	d.append_array(_f32(pos.x)); d.append_array(_f32(pos.y)); d.append_array(_f32(pos.z))
+	d.append_array(_f32(angulo))
+	d.append(0)
+	conexao.enviar(0x04, 0x00, d)
+
+## 04/01 do proprio personagem (igual ao PC): modo 1 correndo / 2 parado; destino ~200 a frente
+func andar(de: Vector3, para: Vector3, modo: int) -> void:
+	var d := PackedByteArray([0, modo])
+	d.append_array(Pacote.u32be(eid))
+	for v in [de.x, de.y, de.z, para.x, para.y, para.z]:
+		d.append_array(_f32(v))
+	var dx := para.x - de.x
+	var dy := para.y - de.y
+	if absf(dx) + absf(dy) > 0.5:
+		angulo = fposmod(atan2(dx, dy) + PI, TAU)   # como o PC correndo: atan2 + pi
+	d.append_array(_f32(angulo))
+	d.append_array(PackedByteArray([0, 5 if modo != 2 else 0]))
+	pos = de
+	conexao.enviar(0x04, 0x01, d)
+
+static func _f32(v: float) -> PackedByteArray:
+	var b := PackedByteArray()
+	b.resize(4)
+	b.encode_float(0, v)
+	return b
 
 ## 02/01: um cartao da tela de personagens. +1 eid (BE), +9 classe (LE u16), +11 ranque,
 ## +49 nivel (LE u16), +383 tamanho do nome, +385 nome (1 letra por u32 LE).
@@ -107,6 +228,14 @@ func _cartao(d: PackedByteArray) -> void:
 	personagens.append({"eid": eid, "nome": nome, "nivel": Pacote.ler_u16le(d, 49),
 		"classe": Pacote.ler_u16le(d, 9), "ranque": d[11]})
 	personagens_mudaram.emit()
+
+## tira todas as ligacoes de sinais de uma tela que esta saindo
+func desligar(obj: Object) -> void:
+	for sg in get_signal_list():
+		for c in get_signal_connection_list(sg["name"]):
+			var cb: Callable = c["callable"]
+			if cb.get_object() == obj:
+				disconnect(sg["name"], cb)
 
 func sair() -> void:
 	conexao.fechar()
