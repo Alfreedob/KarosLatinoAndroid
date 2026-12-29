@@ -208,7 +208,7 @@ func _listar():
 func _jogar():
 	# 02/04: entra com o personagem escolhido (o servidor responde com 02/05, 04/02, 04/04 ...)
 	var p: Dictionary = Jogo.personagens[escolhido]
-	Jogo.entrar_mundo(p["eid"], p["nome"], p["nivel"])
+	Jogo.entrar_mundo(p["eid"], p["nome"], p["nivel"], p["classe"])
 	get_tree().change_scene_to_file("res://telas/mundo.tscn")
 
 func _ao_erro(t: String):

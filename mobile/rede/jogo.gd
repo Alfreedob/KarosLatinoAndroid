@@ -28,6 +28,7 @@ const MAPAS := {19003: "berneo"}     # mapas que o celular ja tem convertidos
 var eid := 0                         # personagem que entrou
 var nome := ""
 var nivel := 1
+var classe := 0
 var mapa_id := 0
 var pos := Vector3.ZERO              # x, y no chao, z altura (unidades do jogo)
 var angulo := 0.0
@@ -119,10 +120,11 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				entidade_sumiu.emit(id)
 
 ## escolheu o personagem: 02/04 (+0 eid BE, +4 zeros) - mesmo pacote do cliente de PC
-func entrar_mundo(e: int, nm: String, nv: int) -> void:
+func entrar_mundo(e: int, nm: String, nv: int, cls := 0) -> void:
 	eid = e
 	nome = nm
 	nivel = nv
+	classe = cls
 	mapa_id = 0
 	no_mundo = false
 	entidades.clear()
@@ -149,6 +151,8 @@ func _aparecer(d: PackedByteArray) -> void:
 	var p := _floats(d, 6)
 	if tipo == 0 and id == eid:
 		pos = p
+		if d.size() > 242:
+			classe = Pacote.ler_u16le(d, 240)
 		angulo = d.decode_float(18)
 		var v := d.decode_float(38)
 		if v > 10.0 and v < 2000.0:
@@ -156,10 +160,11 @@ func _aparecer(d: PackedByteArray) -> void:
 		no_mundo = true
 		minha_posicao.emit()
 		return
-	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0}
+	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0, "classe": 0}
 	if tipo == 0 and d.size() > 254:
 		var n := mini(d[253], d.size() - 254)
 		e["nome"] = d.slice(254, 254 + n).get_string_from_utf8()
+		e["classe"] = Pacote.ler_u16le(d, 240)          # +240 classe (u16), +242 ranque
 	elif d.size() >= 0x48:
 		e["npc"] = Pacote.ler_u32le(d, 0x40)
 	var k := id & 0xffff

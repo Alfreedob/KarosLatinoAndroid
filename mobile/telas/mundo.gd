@@ -19,6 +19,46 @@ var _dir_env := Vector2.ZERO
 var marcas := {}                # id -> Node3D
 var _aranha := preload("res://modelos/aranha.glb")
 const ARANHA_NPC := 1001801     # Aranha pequena (nivel 1) de Berneo
+# modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
+const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
+var _modelos := {}
+
+## personagem com o modelo da classe (corpo base, ainda sem as roupas/armas equipadas) e o nome em cima
+func _personagem(cls: int, texto: String, cor: Color) -> Node3D:
+	var m: String = MODELO.get((cls / 100) * 100, "HAM")
+	if not _modelos.has(m):
+		_modelos[m] = load("res://modelos/personagem/%s.glb" % m)
+	var n := Node3D.new()
+	var a: Node3D = _modelos[m].instantiate()
+	a.scale = Vector3.ONE * 0.1
+	a.name = "modelo"
+	n.add_child(a)
+	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
+	if ap:
+		for an in ["parado", "correr", "andar"]:
+			if ap.has_animation(an):
+				ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+		ap.play("parado")
+	var l := Label3D.new()
+	l.text = texto
+	l.position.y = 2.3
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.font_size = 48
+	l.outline_size = 10
+	l.pixel_size = 0.012
+	l.no_depth_test = true
+	l.modulate = cor
+	l.name = "nome"
+	n.add_child(l)
+	return n
+
+func _animar(n: Node3D, quer: String):
+	var a = n.get_node_or_null("modelo")
+	if a == null:
+		return
+	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
+	if ap and ap.has_animation(quer) and ap.current_animation != quer:
+		ap.play(quer, 0.15)
 
 func _ready():
 	var w := get_window()
@@ -30,7 +70,7 @@ func _ready():
 	cam = Camera3D.new()
 	cam.far = 1600
 	add_child(cam)
-	eu = _boneco(Color(0.3, 0.9, 0.4), Jogo.nome)
+	eu = _personagem(Jogo.classe, Jogo.nome, Color(0.6, 1.0, 0.6))
 	add_child(eu)
 	_interface()
 	Jogo.mapa_mudou.connect(_mapa)
@@ -49,8 +89,8 @@ func _ready():
 func _teste():
 	# teste automatico: anda 2 s para frente, para, tira foto e fecha
 	await get_tree().create_timer(2.0).timeout
-	dist = 14.0
-	pitch = 0.6
+	dist = 6.0
+	pitch = 0.3
 	yaw = 0.6
 	await get_tree().create_timer(0.5).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/mundo0.png")
@@ -182,7 +222,7 @@ func _apareceu(id: int):
 		n = _boneco(Color(0.9, 0.3, 0.25), "Nv %d" % e["nivel"])
 		n.scale = Vector3.ONE * 0.7
 	else:
-		n = _boneco(Color(0.35, 0.55, 1.0), "%s  Nv %d" % [e["nome"], e["nivel"]])
+		n = _personagem(e["classe"], "%s  Nv %d" % [e["nome"], e["nivel"]], Color(0.75, 0.85, 1.0))
 	add_child(n)
 	marcas[id] = n
 	n.position = _chao(e["pos"])
@@ -213,12 +253,10 @@ func _mover_outros(d: float):
 			n.position += dif.normalized() * minf(vel * d, dif.length())
 			n.position.y = _chao(Vector3(n.position.x / 0.1, -n.position.z / 0.1, 0)).y
 			n.rotation.y = atan2(dif.x, dif.z)
-		var a = n.get_node_or_null("modelo")
-		if a:
-			var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
-			var quer := "007_FMV1" if anda else "004_IDL1"
-			if ap and ap.current_animation != quer:
-				ap.play(quer)
+		if e["tipo"] == 1:
+			_animar(n, "007_FMV1" if anda else "004_IDL1")
+		else:
+			_animar(n, ("correr" if e["modo"] == 1 else "andar") if anda else "parado")
 
 # ---------- meu movimento ----------
 func _process(d: float):
@@ -245,6 +283,7 @@ func _process(d: float):
 			p = Vector3(nx, ny, h)
 			Jogo.pos = p
 			eu.rotation.y = atan2(g.x, g.y)
+		_animar(eu, "correr")
 		_envio -= d
 		if not _andando or _envio <= 0.0 or dir.angle_to(_dir_env) > 0.25 or dir.angle_to(_dir_env) < -0.25:
 			_andando = true
@@ -254,6 +293,7 @@ func _process(d: float):
 	elif _andando:
 		_andando = false
 		Jogo.andar(p, p, 2)
+		_animar(eu, "parado")
 	eu.position = terreno.para_godot(p.x, p.y, p.z)
 	hud.text = "%s  Nv %d   |   Berneo  x %d  y %d   |   %d FPS" % [Jogo.nome, Jogo.nivel, int(p.x), int(p.y), Engine.get_frames_per_second()]
 	_camera()
