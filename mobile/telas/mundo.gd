@@ -17,6 +17,7 @@ var _envio := 0.0
 var _andando := false
 var _dir_env := Vector2.ZERO
 var marcas := {}                # id -> Node3D
+var _eu_equip := {}
 var _aranha := preload("res://modelos/aranha.glb")
 const ARANHA_NPC := 1001801     # Aranha pequena (nivel 1) de Berneo
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
@@ -24,7 +25,51 @@ const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600
 var _modelos := {}
 
 ## personagem com o modelo da classe (corpo base, ainda sem as roupas/armas equipadas) e o nome em cima
-func _personagem(cls: int, texto: String, cor: Color) -> Node3D:
+# roupas: item -> peca convertida (dados/roupas.json); sem a peca do item, usa a peca inicial da classe
+var _roupas := {}
+const PARTE := {1: "upbody|upper", 2: "downbody|lower", 3: "glove|hand", 4: "shoe|boot|foot"}
+
+func _peca(m: String, slot: int, item: int) -> String:
+	if _roupas.is_empty():
+		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/roupas.json"))
+		_roupas = j if j is Dictionary else {"itens": {}, "convertidas": [], "inicial": {}}
+	var it = _roupas["itens"].get(str(item))
+	if it and it[1] in _roupas["convertidas"] and String(it[1]).begins_with(m):
+		return "res://modelos/roupa/%s.glb" % it[1]
+	var ini = _roupas["inicial"].get(m, {}).get(str(slot))
+	return "res://modelos/roupa/%s.glb" % ini if ini else ""
+
+## veste as pecas de roupa no esqueleto do modelo e esconde a parte do corpo que elas cobrem
+func _vestir(modelo: Node3D, m: String, equip: Dictionary):
+	var sk: Skeleton3D = modelo.find_child("Skeleton3D", true, false)
+	if sk == null:
+		return
+	for mi in sk.get_children():
+		if mi is MeshInstance3D and mi.has_meta("roupa"):
+			mi.queue_free()
+		elif mi is MeshInstance3D:
+			mi.visible = true
+	for slot in [1, 2, 3, 4]:
+		if not equip.has(slot):
+			continue
+		var arq := _peca(m, slot, int(equip[slot]))
+		if arq == "" or not ResourceLoader.exists(arq):
+			continue
+		if not _modelos.has(arq):
+			_modelos[arq] = load(arq)
+		var w: Node3D = _modelos[arq].instantiate()
+		var rx := RegEx.create_from_string("(?i)" + PARTE[slot])
+		for mi in sk.get_children():
+			if mi is MeshInstance3D and not mi.has_meta("roupa") and rx.search(String(mi.name)):
+				mi.visible = false
+		for mi in w.find_children("*", "MeshInstance3D", true, false):
+			mi.get_parent().remove_child(mi)
+			mi.set_meta("roupa", true)
+			sk.add_child(mi)
+			mi.skeleton = NodePath("..")
+		w.free()
+
+func _personagem(cls: int, texto: String, cor: Color, equip := {}) -> Node3D:
 	var m: String = MODELO.get((cls / 100) * 100, "HAM")
 	if not _modelos.has(m):
 		_modelos[m] = load("res://modelos/personagem/%s.glb" % m)
@@ -33,6 +78,8 @@ func _personagem(cls: int, texto: String, cor: Color) -> Node3D:
 	a.scale = Vector3.ONE * 0.1
 	a.name = "modelo"
 	n.add_child(a)
+	n.set_meta("classe_modelo", m)
+	_vestir(a, m, equip)
 	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
 	if ap:
 		for an in ["parado", "correr", "andar"]:
@@ -70,7 +117,8 @@ func _ready():
 	cam = Camera3D.new()
 	cam.far = 1600
 	add_child(cam)
-	eu = _personagem(Jogo.classe, Jogo.nome, Color(0.6, 1.0, 0.6))
+	eu = _personagem(Jogo.classe, Jogo.nome, Color(0.6, 1.0, 0.6), Jogo.equip)
+	_eu_equip = Jogo.equip.duplicate()
 	add_child(eu)
 	_interface()
 	Jogo.mapa_mudou.connect(_mapa)
@@ -194,6 +242,9 @@ func _mapa(m: int):
 	Jogo.cena_pronta()
 
 func _posicionar():
+	if Jogo.equip != _eu_equip:              # o servidor mandou o que esta vestido de verdade
+		_eu_equip = Jogo.equip.duplicate()
+		_vestir(eu.get_node("modelo"), eu.get_meta("classe_modelo"), Jogo.equip)
 	var p := Jogo.pos
 	var h = terreno.altura(p.x, p.y) if terreno else null
 	if h != null:
@@ -222,7 +273,7 @@ func _apareceu(id: int):
 		n = _boneco(Color(0.9, 0.3, 0.25), "Nv %d" % e["nivel"])
 		n.scale = Vector3.ONE * 0.7
 	else:
-		n = _personagem(e["classe"], "%s  Nv %d" % [e["nome"], e["nivel"]], Color(0.75, 0.85, 1.0))
+		n = _personagem(e["classe"], "%s  Nv %d" % [e["nome"], e["nivel"]], Color(0.75, 0.85, 1.0), e.get("equip", {}))
 	add_child(n)
 	marcas[id] = n
 	n.position = _chao(e["pos"])

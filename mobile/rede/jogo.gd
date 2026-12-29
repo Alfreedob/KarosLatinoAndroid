@@ -29,6 +29,7 @@ var eid := 0                         # personagem que entrou
 var nome := ""
 var nivel := 1
 var classe := 0
+var equip := {}                      # slot -> item (1 torso, 2 pernas, 3 luvas, 4 botas, 7 arma, 8 escudo)
 var mapa_id := 0
 var pos := Vector3.ZERO              # x, y no chao, z altura (unidades do jogo)
 var angulo := 0.0
@@ -126,11 +127,12 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				entidade_sumiu.emit(id)
 
 ## escolheu o personagem: 02/04 (+0 eid BE, +4 zeros) - mesmo pacote do cliente de PC
-func entrar_mundo(e: int, nm: String, nv: int, cls := 0) -> void:
+func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	eid = e
 	nome = nm
 	nivel = nv
 	classe = cls
+	equip = eq
 	mapa_id = 0
 	no_mundo = false
 	entidades.clear()
@@ -143,6 +145,15 @@ func _mudar_mapa(m: int) -> void:
 		mapa_id = m
 		entidades.clear()
 		mapa_mudou.emit(m)
+
+## vestido: 31 slots de u32 (id do item) a partir de base + 4*slot (04/02 base 68, cartao 02/01 base 128)
+static func equipamento(d: PackedByteArray, base: int) -> Dictionary:
+	var eq := {}
+	for sl in [1, 2, 3, 4, 7, 8]:
+		var it := Pacote.ler_u32le(d, base + 4 * sl)
+		if it:
+			eq[sl] = it
+	return eq
 
 static func _floats(d: PackedByteArray, o: int) -> Vector3:
 	return Vector3(d.decode_float(o), d.decode_float(o + 4), d.decode_float(o + 8))
@@ -159,6 +170,7 @@ func _aparecer(d: PackedByteArray) -> void:
 		pos = p
 		if d.size() > 242:
 			classe = Pacote.ler_u16le(d, 240)
+			equip = equipamento(d, 68)
 		angulo = d.decode_float(18)
 		var v := d.decode_float(38)
 		if v > 10.0 and v < 2000.0:
@@ -178,6 +190,7 @@ func _aparecer(d: PackedByteArray) -> void:
 		var n := mini(d[253], d.size() - 254)
 		e["nome"] = d.slice(254, 254 + n).get_string_from_utf8()
 		e["classe"] = Pacote.ler_u16le(d, 240)          # +240 classe (u16), +242 ranque
+		e["equip"] = equipamento(d, 68)
 	elif d.size() >= 0x48:
 		e["npc"] = Pacote.ler_u32le(d, 0x40)
 	var k := id & 0xffff
@@ -245,7 +258,7 @@ func _cartao(d: PackedByteArray) -> void:
 		if p["eid"] == eid:
 			return
 	personagens.append({"eid": eid, "nome": nome, "nivel": Pacote.ler_u16le(d, 49),
-		"classe": Pacote.ler_u16le(d, 9), "ranque": d[11]})
+		"classe": Pacote.ler_u16le(d, 9), "ranque": d[11], "equip": equipamento(d, 128)})
 	personagens_mudaram.emit()
 
 ## tira todas as ligacoes de sinais de uma tela que esta saindo
