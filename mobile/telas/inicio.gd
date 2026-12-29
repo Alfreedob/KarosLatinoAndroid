@@ -1,7 +1,6 @@
 extends Control
 ## Etapa 1: telas de entrada do Karos Mobile (login -> canal -> personagens), pensadas para toque.
 
-const CLASSES := {}                  # nomes das classes: a preencher (por enquanto mostra o numero)
 var p_login: Control
 var p_canal: Control
 var p_pers: Control
@@ -196,7 +195,7 @@ func _listar():
 		b.button_pressed = i == escolhido
 		b.custom_minimum_size = Vector2(0, 84)
 		b.add_theme_font_size_override("font_size", 28)
-		b.text = "%s   -   Nv %d   -   %s" % [p["nome"], p["nivel"], CLASSES.get(p["classe"], "Classe %d" % p["classe"])]
+		b.text = "%s   -   Nv %d   -   %s" % [p["nome"], p["nivel"], Jogo.nome_classe(p["classe"])]
 		b.pressed.connect(func(): escolhido = i; _listar())
 		lista.add_child(b)
 	b_jogar.disabled = escolhido < 0

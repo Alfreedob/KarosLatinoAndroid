@@ -6,7 +6,7 @@ signal erro(texto: String)
 signal entrou_na_lista
 signal login_resposta(ok: bool, texto: String)
 
-const HOST_PADRAO := "143.14.79.29"
+const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
 const PORTA_CANAL_1 := 10101
 const CANAIS := 2
@@ -34,7 +34,18 @@ func _ready():
 	if _cfg.load(ARQ) == OK:
 		login = _cfg.get_value("conta", "login", "")
 		host = _cfg.get_value("conta", "servidor", HOST_PADRAO)
+		if host == "143.14.79.29":           # endereco antigo do servidor (trocado em 28/12)
+			host = HOST_PADRAO
 		canal = _cfg.get_value("conta", "canal", 1)
+
+## nome da classe como o jogo mostra (tabela tirada do cliente: classInfo.lod_pt / _es)
+var _classes := {}
+func nome_classe(cls: int) -> String:
+	if _classes.is_empty():
+		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/classes.json"))
+		_classes = j if j is Dictionary else {"pt": {}}
+	var lingua := "es" if OS.get_locale_language() == "es" else "pt"
+	return _classes.get(lingua, {}).get(str(cls), "Classe %d" % cls)
 
 func salvar(lembrar_login: bool) -> void:
 	_cfg.set_value("conta", "login", login if lembrar_login else "")
