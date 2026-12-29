@@ -17,7 +17,7 @@ func _ready():
 
 func _input(e):
 	if e is InputEventScreenTouch:
-		if e.pressed and _dedo < 0 and _dentro(e.position):
+		if e.pressed and _dedo < 0 and is_visible_in_tree() and _dentro(e.position):
 			_dedo = e.index
 			get_viewport().set_input_as_handled()
 			apertou.emit()

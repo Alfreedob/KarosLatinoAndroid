@@ -9,7 +9,7 @@ var terreno
 var eu: Node3D
 var cam: Camera3D
 var joy
-var hud: Label
+var hud                         # telas/hud.gd (painel, mini-mapa, bate-papo, atalhos)
 var aviso: Label
 var yaw := 0.0
 var pitch := 0.45
@@ -36,8 +36,6 @@ var _anel: MeshInstance3D
 var _painel: Control
 var _painel_nome: Label
 var _painel_barra: ColorRect
-var _minha_hp: ColorRect
-var _minha_mp: ColorRect
 var _btn_ataque
 var _toque := {}                # dedo -> [posicao, tempo] (para saber se foi toque ou arrasto)
 const INTERVALO_GOLPE := 1.15   # s entre golpes (velocidade de ataque base do servidor 0,866/s)
@@ -211,52 +209,22 @@ func _interface():
 	joy = preload("res://telas/joystick.gd").new()
 	joy.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tela.add_child(joy)
-	hud = Label.new()
-	hud.position = Vector2(16, 10)
-	_contorno(hud, 22)
-	tela.add_child(hud)
 	aviso = Label.new()
-	aviso.position = Vector2(16, 44)
+	aviso.position = Vector2(16, 140)
 	_contorno(aviso, 24)
 	aviso.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
 	aviso.text = "Entrando no mundo..."
 	tela.add_child(aviso)
-	var sair := Button.new()
-	sair.text = "  Sair  "
-	sair.add_theme_font_size_override("font_size", 24)
-	sair.focus_mode = Control.FOCUS_NONE
-	sair.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	sair.position = Vector2(-150, 12)
-	sair.pressed.connect(_sair)
-	tela.add_child(sair)
 	# botao de ataque (canto direito de baixo)
 	_btn_ataque = preload("res://telas/botao.gd").new()
 	_btn_ataque.nome = "ataque"
 	_btn_ataque.texto = "Atacar"
-	_btn_ataque.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_btn_ataque.size = Vector2(190, 190)
 	_btn_ataque.position = Vector2(-240, -250)
 	_btn_ataque.apertou.connect(_apertou_ataque)
 	tela.add_child(_btn_ataque)
-	# meu HP e MP (embaixo do nome)
-	var fundo := ColorRect.new()
-	fundo.color = Color(0, 0, 0, 0.55)
-	fundo.position = Vector2(16, 82)
-	fundo.size = Vector2(304, 34)
-	tela.add_child(fundo)
-	_minha_hp = ColorRect.new()
-	_minha_hp.color = Color(0.85, 0.15, 0.12)
-	_minha_hp.position = Vector2(18, 84)
-	_minha_hp.size = Vector2(300, 16)
-	tela.add_child(_minha_hp)
-	_minha_mp = ColorRect.new()
-	_minha_mp.color = Color(0.2, 0.45, 0.95)
-	_minha_mp.position = Vector2(18, 102)
-	_minha_mp.size = Vector2(300, 12)
-	tela.add_child(_minha_mp)
 	# painel do alvo (em cima, no meio)
 	_painel = Control.new()
-	_painel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_painel.position = Vector2(-210, 54)
 	_painel.size = Vector2(420, 70)
 	_painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -285,6 +253,12 @@ func _interface():
 	_painel_barra.size = Vector2(396, 20)
 	_painel_barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_painel.add_child(_painel_barra)
+	# interface do jogo (por cima do joystick: os botoes dela respondem primeiro)
+	hud = preload("res://telas/hud.gd").new()
+	hud.Jogo = Jogo
+	hud.mundo = self
+	add_child(hud)
+	hud.sair.pressed.connect(_sair)
 
 func _contorno(l: Label, tam: int):
 	l.add_theme_font_size_override("font_size", tam)
@@ -325,6 +299,7 @@ func _mapa(m: int):
 	var nm: String = Jogo.MAPAS.get(m, "")
 	terreno = preload("res://mapa_terreno.gd").new()
 	add_child(terreno)
+	hud.mapa.carregar(nm)
 	if nm == "" or not terreno.carregar(nm):
 		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto so Berneo." % m
 	else:
@@ -526,6 +501,14 @@ func _sumiu(id: int):
 			return
 	n.queue_free()
 
+## toque num atalho da barra (por enquanto so avisa: usar habilidade/pocao e o proximo passo)
+func usar_atalho(k: int):
+	var at: Array = Jogo.atalhos
+	if k >= at.size() or at[k][1] == -1:
+		return
+	aviso.text = "Habilidades e pocoes pelos atalhos: no proximo passo."
+	get_tree().create_timer(2.5).timeout.connect(func(): if aviso.text.begins_with("Habilidades"): aviso.text = "")
+
 # ---------- combate ----------
 func _vivo(id: int) -> bool:
 	var e = Jogo.entidades.get(id)
@@ -574,8 +557,6 @@ func _morto() -> bool:
 	return Jogo.no_mundo and Jogo.hp <= 0 and Jogo.hp_max > 1
 
 func _meu_hp():
-	_minha_hp.size.x = 300.0 * clampf(float(Jogo.hp) / float(maxi(1, Jogo.hp_max)), 0.0, 1.0)
-	_minha_mp.size.x = 300.0 * clampf(float(Jogo.mp) / float(maxi(1, Jogo.mp_max)), 0.0, 1.0)
 	if _morto():
 		_atacando = false
 		var a = eu.get_node_or_null("modelo")
@@ -904,7 +885,6 @@ func _process(d: float):
 		_btn_ataque.aceso = _atacando
 		_btn_ataque.queue_redraw()
 	eu.position = terreno.para_godot(p.x, p.y, p.z)
-	hud.text = "%s  Nv %d   |   Berneo  x %d  y %d   |   %d FPS" % [Jogo.nome, Jogo.nivel, int(p.x), int(p.y), Engine.get_frames_per_second()]
 	_camera()
 
 func _camera():

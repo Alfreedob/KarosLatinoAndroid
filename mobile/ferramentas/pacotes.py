@@ -12,7 +12,7 @@ RAIZ = os.path.dirname(AQUI)
 # O lancador so cria o Jogo e abre telas/inicio.tscn - isso nao pode mudar sem aumentar apk_minimo.
 PACOTES = {
     'codigo': {'pastas': ['rede'], 'arquivos': [
-        'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd', 'telas/botao.gd',
+        'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd', 'telas/botao.gd', 'telas/hud.gd',
         'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader', 'vento.gdshader',
         'barra_vida.gdshader',
         'dados/classes.json', 'dados/armas.json'], 'titulo': 'Codigo do jogo'},

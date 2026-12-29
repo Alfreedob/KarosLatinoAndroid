@@ -15,6 +15,9 @@ signal entidade_sumiu(id: int)
 signal entidade_dano(id: int, dano: int)       # 05/02: alguem levou dano (hp ja atualizado em entidades[id])
 signal entidade_ataca(id: int, golpe: int)     # 05/00: monstro ou outro jogador comecou a atacar (+6 = no do golpe)
 signal meu_hp
+signal chat(canal: int, nome: String, texto: String)   # 03/00
+signal aviso_sistema(texto: String)                    # 0b/01
+signal atalhos_mudaram
 signal golpe(alvo: int, dano: int, tipo: int, meu: bool)   # cada numero de dano (alvo -1 = eu; tipo 2 critico, 4 errou)
 signal entidade_hp(id: int)                    # 08/06: HP certo do monstro (o servidor manda depois de cada golpe)
 
@@ -45,6 +48,9 @@ var hp := 0                          # meu HP/MP (08/00), para a interface que v
 var hp_max := 1
 var mp := 0
 var mp_max := 1
+var experiencia := 0                         # 08/01 +63 experiencia dentro do nivel, +71 quanto falta para o proximo
+var exp_proximo := 0
+var atalhos := []                    # 02/05 +465: 36 x [id, tipo, numero] (tipo -1 = vazio); 12 por barra
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -119,6 +125,12 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 	elif cat == 0x02 and sub == 0x01:
 		_cartao(d)
 	elif cat == 0x02 and sub == 0x05:
+		if d.size() >= 465 + 12 * 36:        # barra de atalhos: +465, 36 registros de 12 bytes (LE)
+			atalhos = []
+			for i in 36:
+				var o := 465 + 12 * i
+				atalhos.append([Pacote.ler_u32le(d, o), d.decode_s32(o + 4), d.decode_s32(o + 8)])
+			atalhos_mudaram.emit()
 		if d.size() >= 118:                  # +114 mapa de entrada (LE)
 			_mudar_mapa(Pacote.ler_u32le(d, 114))
 	elif cat == 0x04 and sub == 0x04:
@@ -132,6 +144,17 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			var v := d.decode_float(25)
 			if v > 10.0 and v < 2000.0:
 				corrida = v
+		# +9 HP, +13 HP max, +17 MP, +21 MP max, +37 nivel, +63 exp (u64), +71 exp para o proximo nivel (u64)
+		if d.size() >= 79 and Pacote.ler_u32be(d, 1) == eid:
+			hp = Pacote.ler_u32le(d, 9)
+			hp_max = maxi(1, Pacote.ler_u32le(d, 13))
+			mp = Pacote.ler_u32le(d, 17)
+			mp_max = maxi(1, Pacote.ler_u32le(d, 21))
+			if Pacote.ler_u16le(d, 37) > 0:
+				nivel = Pacote.ler_u16le(d, 37)
+			experiencia = d.decode_u64(63)
+			exp_proximo = d.decode_u64(71)
+			meu_hp.emit()
 	elif cat == 0x04 and sub == 0x01:
 		_mover(d)
 	elif cat == 0x05 and sub == 0x02:
@@ -168,6 +191,28 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				var e: Dictionary = entidades[quem & 0xffff]
 				e["hp"] = Pacote.ler_u32le(d, 9)
 				e["hp_max"] = maxi(1, Pacote.ler_u32le(d, 13))
+	elif cat == 0x03 and sub == 0x00:
+		# 03/00 bate-papo: +0 eid BE, +4 canal BE, +8 u8, nome\0, texto\0 (UTF-8)
+		if d.size() >= 10:
+			var z := d.slice(9)
+			var i0 := z.find(0)
+			if i0 >= 0:
+				var nm := z.slice(0, i0).get_string_from_utf8()
+				var resto := z.slice(i0 + 1)
+				var i1 := resto.find(0)
+				var tx := (resto.slice(0, i1) if i1 >= 0 else resto).get_string_from_utf8()
+				chat.emit(Pacote.ler_u32be(d, 4), nm, tx)
+	elif cat == 0x0b and sub == 0x01:
+		# 0b/01 aviso do sistema: +4 u16 BE letras, +7 texto UTF-32LE
+		if d.size() >= 7:
+			var n := (d[4] << 8) | d[5]
+			var t := ""
+			for i in n:
+				var o := 7 + 4 * i
+				if o + 4 > d.size():
+					break
+				t += char(d.decode_u32(o))
+			aviso_sistema.emit(t)
 	elif cat == 0x04 and sub == 0x03:
 		if d.size() >= 5:
 			var id := Pacote.ler_u32be(d, 1) & 0xffff
@@ -319,6 +364,18 @@ func golpe_acerto(alvo_eid: int, alvo_pos: Vector3, golpe: int) -> void:
 	d.append_array(PackedByteArray([1, 1]))
 	d.append_array(Pacote.u32be(alvo_eid))
 	conexao.enviar(0x05, 0x01, d)
+
+## bate-papo: 03/00 igual ao PC (o servidor devolve a mensagem para quem falou)
+## canais: 1 Geral (perto), 2 Grupo, 3 Guilda, 5 Uniao, 6 Coalizao, 7 Comercio
+func falar(canal: int, texto: String) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(canal))
+	d.append(0)
+	d.append_array(nome.to_utf8_buffer())
+	d.append(0)
+	d.append_array(texto.left(120).to_utf8_buffer())
+	d.append(0)
+	conexao.enviar(0x03, 0x00, d)
 
 ## 04/00: a cena esta pronta (mesmo do PC: +0 0, +1 eid BE, +5 x y z, +17 angulo, +21 0)
 func cena_pronta() -> void:
