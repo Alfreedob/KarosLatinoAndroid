@@ -506,7 +506,17 @@ func usar_atalho(k: int):
 	var at: Array = Jogo.atalhos
 	if k >= at.size() or at[k][1] == -1:
 		return
-	aviso_rapido("Habilidades e pocoes pelos atalhos: no proximo passo.")
+	var tipo := int(at[k][1])
+	if tipo >= 1 and tipo <= 4:
+		# item: usa a primeira pilha dele (como o PC, que procura o item pelo numero)
+		var id := int(at[k][0])
+		for v in Jogo.inventario.values():
+			if int(v["item"]) == id and int(v["c"]) != 0:
+				Jogo.usar_item(int(v["c"]), int(v["s"]), id)
+				return
+		aviso_rapido("Voce nao tem mais este item.")
+		return
+	aviso_rapido("Habilidades pelos atalhos: no proximo passo.")
 
 ## aviso curto no canto (some sozinho)
 func aviso_rapido(t: String):
@@ -587,6 +597,25 @@ func _tocou(p: Vector2):
 		if d < md:
 			md = d
 			melhor = id
+	# NPC de cidade (sem combate): vai ate ele e abre a conversa
+	var npc_t := -1
+	var mdn := 90.0
+	for id in marcas:
+		var e = Jogo.entidades.get(id)
+		var n: Node3D = marcas[id]
+		if e == null or e["tipo"] != 1 or n.get_meta("monstro", false) or n.has_meta("morto"):
+			continue
+		var w := n.global_position + Vector3(0, float(n.get_meta("altura", 1.8)) * 0.5, 0)
+		if cam.is_position_behind(w):
+			continue
+		var dn := cam.unproject_position(w).distance_to(p)
+		if dn < mdn:
+			mdn = dn
+			npc_t = id
+	if npc_t >= 0 and (melhor < 0 or mdn < md):
+		_ir_npc = npc_t
+		_atacando = false
+		return
 	if melhor >= 0:
 		if melhor == alvo:
 			_apertou_ataque()             # tocar de novo no mesmo monstro = atacar
@@ -620,7 +649,28 @@ func _alcance() -> float:
 
 ## enquanto ataca: anda ate o alvo, para, vira para ele e bate no ritmo do servidor.
 ## Devolve a direcao (no jogo) para andar, ou Vector2.ZERO se ja esta perto.
+## andando ate o NPC tocado; chegando (60 unidades), abre a conversa
+var _ir_npc := -1
+func _andar_npc() -> Vector2:
+	if _ir_npc < 0:
+		return Vector2.ZERO
+	var e = Jogo.entidades.get(_ir_npc)
+	if e == null or not marcas.has(_ir_npc):
+		_ir_npc = -1
+		return Vector2.ZERO
+	var dif := Vector2(e["pos"].x - Jogo.pos.x, e["pos"].y - Jogo.pos.y)
+	if dif.length() > 60.0:
+		return dif.normalized()
+	eu.rotation.y = atan2(dif.x, -dif.y)
+	var id := _ir_npc
+	_ir_npc = -1
+	if hud:
+		hud.abrir_npc(id)
+	return Vector2.ZERO
+
 func _combate() -> Vector2:
+	if _ir_npc >= 0:
+		return _andar_npc()
 	if not _atacando:
 		return Vector2.ZERO
 	if not _vivo(alvo):
@@ -842,6 +892,7 @@ func _process(d: float):
 		v = Vector2.ZERO                              # morto nao anda
 	if v.length() > 0.2:
 		_atacando = false                             # mexeu no joystick: para de atacar
+		_ir_npc = -1
 	var auto := _combate() if v.length() <= 0.2 and not _morto() else Vector2.ZERO
 	if v.length() > 0.2 or auto != Vector2.ZERO:
 		var dir: Vector2

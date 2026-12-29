@@ -23,12 +23,21 @@ signal entidade_hp(id: int)                    # 08/06: HP certo do monstro (o s
 signal grupo_mudou                             # 03/06, 03/05, 03/0b
 signal cartas_mudaram                          # 10/04 cartas nao lidas
 signal status_mudou                            # 08/02 atributos (janela do personagem)
+signal inventario_mudou                        # 06/05, 06/06
+signal presentes_mudaram                       # 06/48 sacola de presentes (CASH)
+signal missoes_mudaram                         # 09/00..09/05
+signal gacha_mudou                             # 15/02, 15/03
+signal gacha_premio(item: int, qtd: int)       # 15/04
+signal armazem_mudou                           # 06/1c
+signal recebeu_item(item: int, qtd: int)       # 06/03 codigo 0x5B
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
 const PORTA_CANAL_1 := 10101
 const CANAIS := 2
 
+const Itens := preload("res://rede/itens.gd")
+const Missoes := preload("res://rede/missoes.gd")
 var host := HOST_PADRAO
 var login := ""
 var papel := ""
@@ -57,6 +66,19 @@ var atalhos := []                    # 02/05 +465: 36 x [id, tipo, numero] (tipo
 var grupo := []                     # 03/06: [{eid, lider, classe, hp, hp_max, mp, mp_max, nivel, canal, nome, mapa, x, y}]
 var cartas_novas := 0                # 10/04: cartas nao lidas no correio
 var status := {}                     # 08/02: atrib (5 base), atrib_mais (5), A {campo: valor}, B {campo: valor}
+var inventario := {}                 # "contêiner:casa" -> {c, s, item, qtd, rec} (06/05, 06/06); contêiner 0 = vestido
+var presentes := []                  # 06/48: [{uid, item, qtd}] (a mochila CASH: codigos de premio, eventos)
+var presentes_total := 0
+var missoes := {}                    # 09/02: id -> [progresso de cada um dos 20 blocos de objetivo]
+var missoes_feitas := {}             # 09/04: id -> true
+var acompanhar := []                 # missoes mostradas ao lado do mini-mapa (no maximo 2)
+var gacha := []                      # 15/02: [{m, custo, premios, topo}] (casa 1 de cada maquina)
+var gacha_premios := {}              # 15/03: maquina -> [[item, qtd, peso, raro]]
+var armazem := {}                    # 06/1c: casa -> {item, qtd, rec}
+var armazem_cap := 0
+var fletta := [0, 0, 0]              # 08/01 +51 atual, +55 preciso, +59 pontos
+var conta_pk := 0                    # 08/01 +95
+var moral := 0                       # 08/01 +39 (PK/heroi)
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -160,6 +182,10 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				nivel = Pacote.ler_u16le(d, 37)
 			experiencia = d.decode_u64(63)
 			exp_proximo = d.decode_u64(71)
+			fletta = [d.decode_u32(51), d.decode_u32(55), d.decode_u32(59)]
+			moral = d.decode_s32(39)
+			if d.size() >= 99:
+				conta_pk = d.decode_u32(95)
 			meu_hp.emit()
 	elif cat == 0x04 and sub == 0x01:
 		_mover(d)
@@ -257,6 +283,143 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			cartas_mudaram.emit()
 	elif cat == 0x08 and sub == 0x02:
 		_status(d)
+	elif cat == 0x06 and sub == 0x05:
+		# 06/05 lista: +0 eid BE32, +4 ?, +5 numero, registros de 147 bytes
+		if d.size() >= 6:
+			inventario = {}
+			var n := d[5]
+			for i in n:
+				if 6 + (i + 1) * 147 <= d.size():
+					_por_item(d.slice(6 + i * 147, 6 + (i + 1) * 147))
+			inventario_mudou.emit()
+	elif cat == 0x06 and sub == 0x06:
+		# 06/06 poe na casa: +0 eid BE32, +4 u8, +5 registro 147 (item 0 ou qtd 0 = casa vazia)
+		if d.size() >= 5 + 147:
+			_por_item(d.slice(5, 5 + 147))
+			inventario_mudou.emit()
+	elif cat == 0x06 and sub == 0x03:
+		# 06/03 aviso de item recebido: +4 qtd BE32, +8 item BE32, +12 codigo BE16 (0x5B)
+		if d.size() >= 14 and ((d[12] << 8) | d[13]) == 0x5B:
+			recebeu_item.emit(Pacote.ler_u32be(d, 8), Pacote.ler_u32be(d, 4))
+	elif cat == 0x06 and sub == 0x48:
+		# 06/48 sacola de presentes: pagina, na pagina, total (BE32), registros 16 B LE: uid, 0, item, qtd
+		if d.size() >= 12:
+			var n := Pacote.ler_u32be(d, 4)
+			presentes_total = Pacote.ler_u32be(d, 8)
+			presentes = []
+			for i in n:
+				var o := 12 + i * 16
+				if o + 16 <= d.size():
+					presentes.append({"uid": d.decode_u32(o), "item": d.decode_u32(o + 8), "qtd": d.decode_u32(o + 12)})
+			presentes_mudaram.emit()
+	elif cat == 0x09 and sub == 0x02:
+		# 09/02 missoes ativas: +0 eid, +4 n BE16, registros 1044: id LE32 + 20 blocos de 52 (progresso em +8)
+		if d.size() >= 6:
+			var n := (d[4] << 8) | d[5]
+			for i in n:
+				var o := 6 + i * 1044
+				if o + 1044 > d.size():
+					break
+				var pr := []
+				for b in 20:
+					pr.append(d.decode_s32(o + 4 + b * 52 + 8))
+				var q := d.decode_u32(o)
+				missoes[q] = pr
+				if acompanhar.size() < 2 and not q in acompanhar:
+					acompanhar.append(q)
+			missoes_mudaram.emit()
+	elif cat == 0x09 and sub == 0x03:
+		# 09/03 progresso: +4 missao, +8 tipo, +12 alvo, +16 valor (BE)
+		if d.size() >= 20:
+			var q := Pacote.ler_u32be(d, 4)
+			var tipo := Pacote.ler_u32be(d, 8)
+			var alvo := Pacote.ler_u32be(d, 12)
+			var info: Dictionary = Missoes.dados(q)
+			if missoes.has(q):
+				for ob in info.get("o", []):
+					if int(ob[1]) == tipo and int(ob[2]) == alvo:
+						missoes[q][int(ob[0])] = Pacote.ler_u32be(d, 16)
+			missoes_mudaram.emit()
+	elif cat == 0x09 and sub == 0x04:
+		# 09/04 feitas: +4 n1 BE16, +6 n2 BE16, depois n1 e n2 ids LE32
+		if d.size() >= 8:
+			var n1 := (d[4] << 8) | d[5]
+			var n2 := (d[6] << 8) | d[7]
+			missoes_feitas = {}
+			for i in n1 + n2:
+				if 8 + i * 4 + 4 <= d.size():
+					missoes_feitas[d.decode_u32(8 + i * 4)] = true
+			missoes_mudaram.emit()
+	elif cat == 0x09 and (sub == 0x00 or sub == 0x01 or sub == 0x05):
+		# 09/00 pegou (+12 codigo 0x51), 09/01 entregou (+16 0x51), 09/05 desistiu
+		if d.size() >= 8:
+			var q := Pacote.ler_u32be(d, 4)
+			if sub == 0x01 and d.size() >= 18 and ((d[16] << 8) | d[17]) == 0x51:
+				missoes.erase(q)
+				missoes_feitas[q] = true
+				acompanhar.erase(q)
+			elif sub == 0x05:
+				missoes.erase(q)
+				acompanhar.erase(q)
+			elif sub == 0x00 and d.size() >= 14 and ((d[12] << 8) | d[13]) == 0x51:
+				if not missoes.has(q):
+					var z := []
+					z.resize(20)
+					z.fill(0)
+					missoes[q] = z
+				if acompanhar.size() < 2 and not q in acompanhar:
+					acompanhar.append(q)
+			missoes_mudaram.emit()
+	elif cat == 0x15 and sub == 0x02:
+		# 15/02 maquinas: BE pagina, 1, maquinas, registros; registros 16 B LE: maquina, casa, 0, 2, custo, premios, topo
+		if d.size() >= 8:
+			var n := (d[6] << 8) | d[7]
+			gacha = []
+			for i in n:
+				var o := 8 + i * 16
+				if o + 16 <= d.size() and d.decode_u16(o + 2) == 1:
+					gacha.append({"m": d.decode_u16(o), "custo": d.decode_u16(o + 8), "premios": d.decode_u16(o + 10), "topo": d.decode_u32(o + 12)})
+			gacha_mudou.emit()
+	elif cat == 0x15 and sub == 0x03:
+		# 15/03 premios: BE maquina, casa, n, 2; registros 12 B LE: numero, item, qtd, peso, raro
+		if d.size() >= 8:
+			var m := (d[0] << 8) | d[1]
+			var n := (d[4] << 8) | d[5]
+			var lst := []
+			for i in n:
+				var o := 8 + i * 12
+				if o + 12 <= d.size():
+					lst.append([d.decode_u32(o + 2), d.decode_u16(o + 6), d.decode_u16(o + 8), d.decode_u16(o + 10)])
+			gacha_premios[m] = lst
+			gacha_mudou.emit()
+	elif cat == 0x15 and sub == 0x04:
+		# 15/04 resultado: BE maquina, 0, casa, 0, 6 zeros, item BE32, numero do premio BE32, codigo
+		if d.size() >= 22:
+			var m := (d[0] << 8) | d[1]
+			var k := Pacote.ler_u32be(d, 18)
+			var q := 1
+			var lst: Array = gacha_premios.get(m, [])
+			if k >= 1 and k <= lst.size():
+				q = lst[k - 1][1]
+			gacha_premio.emit(Pacote.ler_u32be(d, 14), q)
+	elif cat == 0x06 and sub == 0x1c:
+		# 06/1c armazem: +8 nivel, +12 capacidade, +16 n, +20 codigo, registros 146: item, casa u16, registro 147 a partir de +7
+		if d.size() >= 22:
+			armazem_cap = maxi(armazem_cap, Pacote.ler_u32be(d, 12) if Pacote.ler_u32be(d, 12) < 1000 else d.decode_u32(12))
+			var n := Pacote.ler_u32be(d, 16) if Pacote.ler_u32be(d, 16) < 1000 else d.decode_u32(16)
+			if n > 0:
+				armazem = {}
+			for i in n:
+				var o := 22 + i * 146
+				if o + 146 > d.size():
+					break
+				var it := d.decode_u32(o)
+				armazem[d.decode_u16(o + 4)] = {"item": it, "qtd": maxi(1, d.decode_u16(o + 15))}
+			armazem_mudou.emit()
+	elif cat == 0x06 and (sub == 0x1a or sub == 0x1b):
+		# guardou/tirou: pede a lista de novo
+		if armazem_npc >= 0:
+			armazem_lista(armazem_npc)
 	elif cat == 0x04 and sub == 0x03:
 		if d.size() >= 5:
 			var id := Pacote.ler_u32be(d, 1) & 0xffff
@@ -337,6 +500,10 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	grupo = []
 	cartas_novas = 0
 	status = {}
+	inventario = {}
+	missoes = {}
+	missoes_feitas = {}
+	acompanhar = []
 	var d := Pacote.u32be(eid)
 	d.append_array(PackedByteArray([0, 0, 0, 0]))
 	conexao.enviar(0x02, 0x04, d)
@@ -543,6 +710,206 @@ func _cartao(d: PackedByteArray) -> void:
 	personagens.append({"eid": eid, "nome": nome, "nivel": Pacote.ler_u16le(d, 49),
 		"classe": Pacote.ler_u16le(d, 9), "ranque": d[11], "equip": equipamento(d, 128)})
 	personagens_mudaram.emit()
+
+# ---------------------------------------------------------------- itens, missoes, gacha, armazem
+const OURO := 999999
+## registro de 147 bytes: +0 contêiner, +1 casa, +2 item LE32, +6 slot vestido, +16 quantidade (ouro: u32)
+func _por_item(r: PackedByteArray) -> void:
+	var c := r[0]
+	var sl := r[1]
+	var it := r.decode_u32(2)
+	var q := r.decode_u32(16) if it == OURO else r.decode_u16(16)
+	var k := "%d:%d" % [c, sl]
+	if it == 0 or (q == 0 and it != OURO and c != 0):
+		inventario.erase(k)
+		if c == 0:
+			equip.erase(sl)
+		return
+	inventario[k] = {"c": c, "s": sl, "item": it, "qtd": maxi(q, 1) if it != OURO else q, "rec": r}
+	if c == 0:
+		equip[sl] = it
+
+func ouro() -> int:
+	for v in inventario.values():
+		if v["item"] == OURO:
+			return v["qtd"]
+	return 0
+
+## itens de um contêiner (1 sacola especial, 2..4 bolsas), em ordem de casa
+func itens_de(c: int) -> Array:
+	var out := []
+	for v in inventario.values():
+		if v["c"] == c and v["item"] != OURO:
+			out.append(v)
+	out.sort_custom(func(a, b): return a["s"] < b["s"])
+	return out
+
+func contar_item(item: int) -> int:
+	var n := 0
+	for v in inventario.values():
+		if v["item"] == item and v["c"] != 0:
+			n += v["qtd"]
+	return n
+
+func _eid() -> PackedByteArray:
+	return Pacote.u32be(eid)
+
+## 06/02 usar: eid, contêiner, casa, item BE32 (+5 zeros)
+func usar_item(c: int, sl: int, item: int) -> void:
+	var d := _eid()
+	d.append(c); d.append(sl)
+	d.append_array(Pacote.u32be(item))
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0]))
+	conexao.enviar(0x06, 0x02, d)
+
+## 06/00 vestir: eid, contêiner, casa, FF, item BE32
+func vestir(c: int, sl: int, item: int) -> void:
+	var d := _eid()
+	d.append(c); d.append(sl); d.append(0xff)
+	d.append_array(Pacote.u32be(item))
+	d.append(0)
+	conexao.enviar(0x06, 0x00, d)
+
+## 06/01 tirar: eid, 0, slot, slot, item BE32
+func tirar(slot: int, item: int) -> void:
+	var d := _eid()
+	d.append(0); d.append(slot); d.append(slot)
+	d.append_array(Pacote.u32be(item))
+	conexao.enviar(0x06, 0x01, d)
+
+## 06/07 jogar fora: eid, contêiner, casa, item BE32
+func jogar_fora(c: int, sl: int, item: int) -> void:
+	var d := _eid()
+	d.append(c); d.append(sl)
+	d.append_array(Pacote.u32be(item))
+	conexao.enviar(0x06, 0x07, d)
+
+## 06/48 pagina da sacola de presentes; 06/49 pegar (9 bytes, uid BE32, 0x0175, uid LE32)
+func presentes_pagina(pg := 1) -> void:
+	conexao.enviar(0x06, 0x48, Pacote.u32be(pg))
+
+func presente_pegar(uid: int) -> void:
+	var d := _eid()
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0]))
+	d.append_array(Pacote.u32be(uid))
+	d.append_array(Pacote.u16be(0x0175))
+	var le := PackedByteArray()
+	le.resize(4)
+	le.encode_u32(0, uid)
+	d.append_array(le)
+	conexao.enviar(0x06, 0x49, d)
+
+## 06/0d comprar: eid, eid do vendedor, item BE32, codigo BE16, qtd BE64
+func comprar(vendedor: int, item: int, qtd: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(vendedor))
+	d.append_array(Pacote.u32be(item))
+	d.append_array(Pacote.u16be(0))
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u32be(qtd))
+	conexao.enviar(0x06, 0x0d, d)
+
+## 06/0e vender: eid, contêiner u32, casa u32, item, eid do vendedor, codigo 0x2D, qtd BE64
+func vender(c: int, sl: int, item: int, vendedor: int, qtd: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(c))
+	d.append_array(Pacote.u32be(sl))
+	d.append_array(Pacote.u32be(item))
+	d.append_array(Pacote.u32be(vendedor))
+	d.append_array(Pacote.u16be(0x2d))
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u32be(qtd))
+	conexao.enviar(0x06, 0x0e, d)
+
+## missoes: 09/00 pegar, 09/01 entregar, 09/05 desistir (+0 eid, +4 missao BE); 09/03 falar com NPC
+func missao_pegar(q: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(q))
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0, 0]))
+	conexao.enviar(0x09, 0x00, d)
+
+func missao_entregar(q: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(q))
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))
+	conexao.enviar(0x09, 0x01, d)
+
+func missao_desistir(q: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(q))
+	conexao.enviar(0x09, 0x05, d)
+
+func missao_falar(q: int, npc: int) -> void:
+	var d := _eid()
+	for v in [q, 8, npc, 1]:
+		d.append_array(Pacote.u32be(v))
+	conexao.enviar(0x09, 0x03, d)
+
+## gacha: 15/02 lista, 15/03 premios, 15/04 girar (moeda: contêiner e casa BE32)
+func gacha_lista() -> void:
+	conexao.enviar(0x15, 0x02, PackedByteArray([0, 1, 0, 1, 0, 0, 0, 0]))
+
+func gacha_ver(m: int) -> void:
+	var d := Pacote.u16be(m)
+	d.append_array(Pacote.u16be(1)); d.append_array(Pacote.u16be(1)); d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x15, 0x03, d)
+
+func gacha_girar(m: int, c: int, sl: int) -> void:
+	var d := Pacote.u16be(m)
+	d.append_array(Pacote.u16be(0)); d.append_array(Pacote.u16be(1)); d.append_array(Pacote.u16be(0))
+	d.append_array(Pacote.u32be(c)); d.append_array(Pacote.u32be(sl))
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0, 0]))
+	d.append_array(Pacote.u16be(0x025e))
+	conexao.enviar(0x15, 0x04, d)
+
+## moedas da gacha (categoria 69 nos itens): [total, contêiner, casa da primeira pilha]
+func moedas() -> Array:
+	var tot := 0
+	var c := -1
+	var sl := -1
+	for v in inventario.values():
+		if v["c"] != 0 and int(Itens.info(v["item"]).get("cat", 0)) == 69:
+			tot += v["qtd"]
+			if c < 0:
+				c = v["c"]
+				sl = v["s"]
+	return [tot, c, sl]
+
+## armazem: 06/2e abre (eid, NPC, u16 0), 06/1c lista, 06/1a guardar, 06/1b tirar
+var armazem_npc := -1
+func armazem_abrir(npc: int) -> void:
+	armazem_npc = npc
+	armazem = {}
+	var d := _eid()
+	d.append_array(Pacote.u32be(npc))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x2e, d)
+	armazem_lista(npc)
+
+func armazem_lista(npc: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(npc))
+	for i in 3:
+		d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u16be(0xc6))
+	conexao.enviar(0x06, 0x1c, d)
+
+func armazem_guardar(c: int, sl: int, item: int, qtd: int, casa: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(armazem_npc))
+	d.append_array(Pacote.u32be(c)); d.append_array(Pacote.u32be(sl)); d.append_array(Pacote.u32be(item))
+	d.append_array(Pacote.u32be(0)); d.append_array(Pacote.u32be(qtd))
+	d.append_array(Pacote.u32be(casa))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x1a, d)
+
+func armazem_tirar(casa: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(armazem_npc))
+	d.append_array(Pacote.u32be(casa))
+	d.append_array(PackedByteArray([0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x1b, d)
 
 ## tira todas as ligacoes de sinais de uma tela que esta saindo
 func desligar(obj: Object) -> void:

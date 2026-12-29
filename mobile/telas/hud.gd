@@ -8,6 +8,8 @@ extends CanvasLayer
 ## Arte em res://telas/arte/botoes e res://telas/arte/janela (sem a arte, desenha o basico).
 const _JOGO := preload("res://rede/jogo.gd")
 const BOTAO := preload("res://telas/botao.gd")
+const Itens := preload("res://rede/itens.gd")
+const Missoes := preload("res://rede/missoes.gd")
 signal sair_pedido
 var Jogo: _JOGO
 var mundo: Node
@@ -24,6 +26,7 @@ var grupo_hud: Control                  # HUD do grupo, embaixo do HUD do person
 var expandir_btn                        # mostra/esconde os icones de baixo do menu
 var extras := {}                        # nome -> botao (anuncios, cartas, gacha, lojacash, premios)
 var expandido := false
+var rastreador: Control                # missoes acompanhadas (no maximo 2) embaixo do mini-mapa
 var mapa_btns := {}                     # mais, menos, mapa, bencao (em volta do mini-mapa)
 var janelas := {}                       # nome -> Janela aberta
 var sistema := []                       # [texto, hora] dos avisos (os 20 ultimos ficam na aba Sistema)
@@ -57,6 +60,9 @@ func _ready():
 	base = Base.new()
 	base.hud = self
 	add_child(base)
+	rastreador = Rastreador.new()
+	rastreador.hud = self
+	add_child(rastreador)
 	for m in MENU:
 		var b = BOTAO.new()
 		b.nome = m[0]
@@ -126,6 +132,8 @@ func _ready():
 	Jogo.meu_hp.connect(func(): painel.queue_redraw(); base.queue_redraw())
 	Jogo.atalhos_mudaram.connect(func(): atalhos.queue_redraw())
 	Jogo.cartas_mudaram.connect(_alertas)
+	Jogo.recebeu_item.connect(func(it, q):
+		_sistema("Recebeu: %s%s" % [Itens.info(it)["nome"], (" (%d)" % q) if q > 1 else ""]))
 	Jogo.grupo_mudou.connect(func(): grupo_hud.queue_redraw())
 	Jogo.status_mudou.connect(func():
 		for j in janelas.values():
@@ -185,10 +193,19 @@ func _alertas():
 	expandir_btn.queue_redraw()
 
 func _extra(nome: String, titulo: String):
-	if nome == "cartas" and Jogo.cartas_novas > 0:
-		mundo.aviso_rapido("Voce tem %d carta(s) nova(s). A janela do correio vem no proximo passo." % Jogo.cartas_novas)
-		return
-	mundo.aviso_rapido(titulo + ": em breve.")
+	match nome:
+		"cartas":
+			# como no PC: o aviso so avisa; as cartas sao lidas na Caixa de correio. Tocar apaga o "!"
+			if Jogo.cartas_novas > 0:
+				mundo.aviso_rapido("Voce tem %d carta(s) nova(s): leia na Caixa de correio da cidade." % Jogo.cartas_novas)
+			else:
+				mundo.aviso_rapido("Nenhuma carta nova.")
+			Jogo.cartas_novas = 0
+			_alertas()
+		"gacha":
+			abrir("gacha")
+		_:
+			mundo.aviso_rapido(titulo + ": em breve.")
 
 func _mapa_btn(nome: String):
 	match nome:
@@ -201,6 +218,19 @@ func _mapa_btn(nome: String):
 			mapa.queue_redraw()
 		"bencao":
 			mundo.aviso_rapido("Bencao de Fletta (EXP): em breve.")
+
+func nome_npc(npc: int) -> String:
+	var n: String = mundo._nome_npc(npc) if mundo else ""
+	return n if n != "" else "NPC %d" % npc
+
+## tocou num NPC e chegou perto: abre a conversa
+func abrir_npc(id: int):
+	var e = Jogo.entidades.get(id)
+	if e == null:
+		return
+	for k in ["loja", "armazem", "npc"]:
+		fechar(k)
+	abrir("npc", {"npc": int(e.get("npc", 0)), "eid": int(e.get("eid", id))})
 
 func aberta() -> bool:
 	return not janelas.is_empty() or mapa.aberto
@@ -234,10 +264,11 @@ static func texto(c: CanvasItem, f: Font, p: Vector2, t: String, tam: int, cor :
 	c.draw_string(f, p, t, alinha, larg, tam, cor)
 
 # ---------------------------------------------------------------- janelas
-func abrir(nome: String):
+func abrir(nome: String, dados := {}):
 	if janelas.has(nome):
 		fechar(nome)
-		return
+		if dados.is_empty():
+			return
 	var j: Janela
 	match nome:
 		"chat":
@@ -250,11 +281,24 @@ func abrir(nome: String):
 			j = JanelaPersonagem.new()
 		"atributos":
 			j = JanelaAtributos.new()
+		"missoes":
+			j = JanelaMissoes.new()
+		"gacha":
+			j = JanelaGacha.new()
+		"npc":
+			j = JanelaNpc.new()
+		"loja":
+			j = JanelaLoja.new()
+		"armazem":
+			j = JanelaArmazem.new()
+		"item":
+			j = JanelaItem.new()
 		_:
-			mundo.aviso_rapido({"habilidades": "Janela de habilidades", "missoes": "Janela de missoes"}.get(nome, nome) + ": em breve.")
+			mundo.aviso_rapido({"habilidades": "Janela de habilidades"}.get(nome, nome) + ": em breve.")
 			return
 	j.hud = self
 	j.nome = nome
+	j.dados = dados
 	add_child(j)
 	move_child(j, mapa.get_index())     # janelas por baixo do mapa grande, por cima do resto
 	janelas[nome] = j
@@ -283,7 +327,9 @@ class Janela extends Control:
 	var tam := Vector2(420, 460)        # na referencia 1344 x 756
 	var no_topo := false                # bate-papo: fica em cima (o teclado cobre a metade de baixo)
 	var lado := 0                       # 0 no meio; -1 a esquerda do meio; 1 a direita do meio (janelas em par)
+	var dados := {}                     # o que abriu a janela (NPC, item...)
 	var fundo: NinePatchRect
+	var tl: Label
 	var corpo: Control                  # area de dentro, em unidades da referencia
 	const K := 0.6                      # textura -> referencia (titulo da textura 78 -> 47)
 	func _ready():
@@ -299,7 +345,7 @@ class Janela extends Control:
 		fundo.scale = Vector2(K, K)
 		fundo.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(fundo)
-		var tl := Label.new()
+		tl = Label.new()
 		tl.text = titulo
 		tl.position = Vector2(18, 9)
 		tl.add_theme_font_size_override("font_size", 20)
@@ -322,6 +368,7 @@ class Janela extends Control:
 		corpo.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(corpo)
 		montar()
+		tl.text = titulo
 		arrumar()
 	func montar():
 		pass
@@ -366,42 +413,136 @@ class JanelaConfig extends Janela:
 		vol.pressed.connect(func(): hud.fechar(nome))
 		v.add_child(vol)
 
-## inventario: casas vazias por enquanto (o conteudo da sacola e o proximo passo) + rodape do desenho do Alfredo
+## inventario (como a sacola do PC): Sacola especial (contêiner 1, 20 casas) e as 3 bolsas vestidas (slots 13, 14 e 15 ->
+## contêineres 2, 3 e 4); a 4a casa do rodape e a sacola de presentes (mochila CASH, 06/48), fixa. Tocar no item abre o detalhe.
 class JanelaInventario extends Janela:
+	var aba := 1                        # 1 sacola, 2..4 bolsas, 9 presentes
+	var grade: Grade
+	var _abas := []
+	var _ouro: Label
+	var _pegar: Button
 	func _init():
 		titulo = "Inventario"
-		tam = Vector2(430, 480)
+		tam = Vector2(430, 500)
 	func montar():
-		var casa: Texture2D = hud.imagem("casa")
-		for lin in 7:
-			for col in 8:
-				var r := TextureRect.new()
-				r.texture = casa
-				r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				r.size = Vector2(46, 46)
-				r.position = Vector2(col * 48, lin * 48)
-				r.mouse_filter = MOUSE_FILTER_IGNORE
-				corpo.add_child(r)
+		if hud.janelas.has("loja") or hud.janelas.has("armazem"):
+			lado = 1
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		corpo.add_child(h)
+		for t in [[1, "Sacola"], [2, "Bolsa 1"], [3, "Bolsa 2"], [4, "Bolsa 3"]]:
+			var bt := botao(t[1], 92)
+			bt.custom_minimum_size = Vector2(92, 30)
+			bt.add_theme_font_size_override("font_size", 14)
+			bt.toggle_mode = true
+			bt.pressed.connect(func(): _ir(t[0]))
+			h.add_child(bt)
+			_abas.append([t[0], bt])
+		grade = Grade.new()
+		grade.hud = hud
+		grade.position = Vector2(0, 36)
+		grade.colunas = 8
+		grade.lado_casa = 48
+		grade.linhas = 7
+		grade.tocou.connect(_tocou)
+		corpo.add_child(grade)
 		var rod: Texture2D = hud.imagem("inventario_rodape")
-		if rod:
-			var tr := TextureRect.new()
-			tr.texture = rod
-			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			tr.size = Vector2(corpo.size.x + 30, (corpo.size.x + 30) * rod.get_height() / rod.get_width())
-			tr.position = Vector2(-15, 7 * 48 + 6)
-			tr.mouse_filter = MOUSE_FILTER_IGNORE
-			corpo.add_child(tr)
-			# 4a bolsa (casa da direita do rodape, 765..837 x 6..76 na textura) = sacola de cash: presente fixo
-			var k: float = tr.size.x / float(rod.get_width())
-			var pr := TextureButton.new()
-			pr.texture_normal = hud.imagem("presente")
-			pr.ignore_texture_size = true
-			pr.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
-			pr.position = tr.position + Vector2(767, 8) * k
-			pr.size = Vector2(68, 66) * k
-			pr.focus_mode = FOCUS_NONE
-			pr.pressed.connect(func(): hud.mundo.aviso_rapido("Sacola de presentes (itens de eventos e codigos de premio): proximo passo."))
-			corpo.add_child(pr)
+		var tr := TextureRect.new()
+		tr.texture = rod
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.size = Vector2(corpo.size.x + 30, (corpo.size.x + 30) * (rod.get_height() if rod else 96) / float(rod.get_width() if rod else 864))
+		tr.position = Vector2(-15, 36 + 7 * 48 + 4)
+		tr.mouse_filter = MOUSE_FILTER_IGNORE
+		corpo.add_child(tr)
+		var k: float = tr.size.x / 864.0
+		# ouro no campo escuro do rodape (270..474 x 6..76 na textura de 864)
+		_ouro = Label.new()
+		_ouro.position = tr.position + Vector2(274, 12) * k
+		_ouro.size = Vector2(194, 60) * k
+		_ouro.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_ouro.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_ouro.add_theme_font_size_override("font_size", 15)
+		_ouro.add_theme_color_override("font_color", Color(1, 0.88, 0.45))
+		corpo.add_child(_ouro)
+		# 3 bolsas (casas do rodape 1050..1194, 1210..1354, 1370..1514 na textura de 1728 -> /2) + presentes
+		for i in 4:
+			var bb := TextureButton.new()
+			bb.ignore_texture_size = true
+			bb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+			bb.position = tr.position + Vector2(527 + i * 80, 8) * k
+			bb.size = Vector2(68, 66) * k
+			bb.focus_mode = FOCUS_NONE
+			if i == 3:
+				bb.texture_normal = hud.imagem("presente")
+				bb.pressed.connect(func(): _ir(9))
+			else:
+				var bolsa: int = hud.Jogo.equip.get(13 + i, 0)
+				if bolsa:
+					bb.texture_normal = hud.Itens.icone(bolsa)
+				bb.pressed.connect(func(): _ir(2 + i))
+			corpo.add_child(bb)
+		for i in 3:     # lixeira, organizar, reforcar: ainda sem funcao no celular
+			var bx := Button.new()
+			bx.flat = true
+			bx.position = tr.position + Vector2(25 + i * 80, 8) * k
+			bx.size = Vector2(68, 66) * k
+			bx.focus_mode = FOCUS_NONE
+			var nm: String = ["Lixeira: toque no item e use Jogar fora.", "Organizar: em breve.", "Reforcar: no NPC de reforco (em breve)."][i]
+			bx.pressed.connect(func(): hud.mundo.aviso_rapido(nm))
+			corpo.add_child(bx)
+		_pegar = botao("Pegar tudo", 140)
+		_pegar.position = Vector2(corpo.size.x - 140, 36 + 6 * 48 + 4)
+		_pegar.visible = false
+		_pegar.pressed.connect(func():
+			for p in hud.Jogo.presentes:
+				hud.Jogo.presente_pegar(p["uid"]))
+		corpo.add_child(_pegar)
+		hud.Jogo.inventario_mudou.connect(atualizar)
+		hud.Jogo.presentes_mudaram.connect(atualizar)
+		_ir(1)
+	func _ir(a: int):
+		aba = a
+		for t in _abas:
+			t[1].button_pressed = t[0] == a
+		if a == 9:
+			hud.Jogo.presentes_pagina(1)
+		atualizar()
+	func atualizar():
+		if grade == null:
+			return
+		var J = hud.Jogo
+		_ouro.text = "%s" % _milhar(J.ouro())
+		_pegar.visible = aba == 9 and not J.presentes.is_empty()
+		var lst := []
+		if aba == 9:
+			for p in J.presentes:
+				lst.append({"item": p["item"], "qtd": p["qtd"], "uid": p["uid"]})
+			grade.capacidade = maxi(48, lst.size())
+			grade.vazio = "Sacola de presentes vazia (itens de eventos e codigos de premio chegam aqui)."
+		else:
+			var cap := 20 if aba == 1 else 0
+			if aba > 1:
+				var bolsa: int = J.equip.get(11 + aba, 0)
+				cap = 36 if bolsa else 0
+			for v in J.itens_de(aba):
+				lst.append(v)
+			grade.capacidade = maxi(cap, (lst.back()["s"] + 1) if not lst.is_empty() else 0)
+			grade.vazio = "" if cap > 0 else "Nenhuma bolsa vestida neste lugar."
+		grade.por_casa = aba != 9
+		grade.itens = lst
+		grade.queue_redraw()
+	func _tocou(v: Dictionary):
+		if aba == 9:
+			hud.abrir("item", {"item": v["item"], "qtd": v["qtd"], "presente": v["uid"]})
+		else:
+			hud.abrir("item", v)
+	static func _milhar(n: int) -> String:
+		var t := str(n)
+		var out := ""
+		while t.length() > 3:
+			out = "." + t.right(3) + out
+			t = t.left(t.length() - 3)
+		return t + out
 
 ## bate-papo: abas Geral (tudo), Grupo, Guilda, Grito, Comercio e Sistema (20 ultimos avisos)
 class JanelaChat extends Janela:
@@ -522,7 +663,8 @@ class Painel extends Control:
 		draw_circle(Vector2(124, 125) * K, 87 * K, Color(0.07, 0.06, 0.05, 0.92))
 		_barra("vermelha", float(J.hp) / maxf(1, J.hp_max), "%d / %d" % [J.hp, J.hp_max], f)
 		_barra("azul", float(J.mp) / maxf(1, J.mp_max), "%d / %d" % [J.mp, J.mp_max], f)
-		_barra("amarela", 0.0, "", f)
+		# amarela: Fletta (08/01 +51 de +55); verde: moral PK/heroi - no PC ela nao enche
+		_barra("amarela", float(J.fletta[0]) / maxf(1, J.fletta[1]), "", f)
 		_barra("verde", 0.0, "", f)
 		if _moldura:
 			draw_texture_rect(_moldura, Rect2(Vector2.ZERO, size), false)
@@ -774,6 +916,56 @@ class Mapa extends Control:
 			if m["eid"] != J.eid and int(m["mapa"]) == J.mapa_id:
 				out.append([Vector2(m["x"], m["y"]), Color(0.35, 1, 0.4), 4.5])
 		return out
+	## marcas de missao: "!" NPC com missao para pegar, "?" NPC para entregar, "o" onde fazer (monstros do objetivo)
+	var _marcas_cache := []
+	var _marcas_t := 0
+	func _marcas() -> Array:
+		var agora := Time.get_ticks_msec()
+		if agora - _marcas_t < 1000:
+			return _marcas_cache
+		_marcas_t = agora
+		var J = hud.Jogo
+		var M = hud.Missoes
+		var mp: Dictionary = M.mapa(nome_mapa)
+		var out := []
+		var entregar := {}
+		var alvos := {}
+		for q in J.missoes:
+			var m: Dictionary = M.dados(q)
+			if M.pronta(q, J.missoes[q]):
+				entregar[int(m.get("f", 0))] = true
+			else:
+				for ob in m.get("o", []):
+					var b := int(ob[0])
+					if int(J.missoes[q][b]) >= int(ob[3]):
+						continue
+					if int(ob[1]) == 1:
+						alvos[str(int(ob[2]))] = true
+					elif int(ob[1]) == 3 and int(ob[4]) > 0:
+						alvos[str(int(ob[4]))] = true
+					elif int(ob[1]) in [8, 9]:
+						entregar[int(ob[2]) if int(ob[1]) == 8 else int(ob[4])] = true
+		for n in mp.get("npc", []):
+			var id := int(n[0])
+			if entregar.has(id):
+				out.append([Vector2(n[1], n[2]), "?"])
+			elif not M.disponiveis(id, J.nivel, J.missoes, J.missoes_feitas).is_empty():
+				out.append([Vector2(n[1], n[2]), "!"])
+		var mobs: Dictionary = mp.get("mob", {})
+		for k in alvos:
+			if mobs.has(k):
+				out.append([Vector2(mobs[k][0], mobs[k][1]), "o"])
+		_marcas_cache = out
+		return out
+	func _marca(c: Vector2, t: String, r: float, f: Font):
+		if t == "o":
+			draw_arc(c, r * 1.6, 0, TAU, 24, Color(1, 0.3, 0.2, 0.9), maxf(2, r * 0.35))
+			draw_circle(c, r * 0.5, Color(1, 0.3, 0.2, 0.8))
+			return
+		var cor := Color(1, 0.85, 0.15) if t == "!" else Color(0.4, 1, 0.4)
+		draw_circle(c, r + 1.5, Color.BLACK)
+		draw_circle(c, r, cor)
+		hud.texto(self, f, c + Vector2(-r, r * 0.6), t, int(r * 1.7), Color(0.15, 0.1, 0), r * 2, HORIZONTAL_ALIGNMENT_CENTER)
 	func _draw():
 		var J = hud.Jogo
 		var f := get_theme_default_font()
@@ -805,6 +997,11 @@ class Mapa extends Control:
 				continue
 			draw_circle(c + d, (p[2] + 1.5) * s, Color.BLACK)
 			draw_circle(c + d, p[2] * s, p[1])
+		for mk in _marcas():
+			var d2 := Vector2(mk[0].x - J.pos.x, -(mk[0].y - J.pos.y)) * esc
+			if d2.length() > r - 6 * s:
+				d2 = d2.normalized() * (r - 6 * s)      # fora do alcance: fica na borda, apontando
+			_marca(c + d2, mk[1], 6.5 * s, f)
 		var a2: float = hud.mundo.eu.rotation.y
 		var fr := Vector2(sin(a2), cos(a2))
 		var la := Vector2(-fr.y, fr.x)
@@ -831,11 +1028,20 @@ class Mapa extends Control:
 		var lado := minf(t.x, t.y) - 40.0
 		var r := Rect2((t.x - lado) * 0.5, (t.y - lado) * 0.5, lado, lado)
 		draw_texture_rect(img, r, false)
+		for n in hud.Missoes.mapa(nome_mapa).get("npc", []):
+			var qn: Vector2 = r.position + _uv(n[1], n[2]) * r.size
+			if r.has_point(qn):
+				draw_circle(qn, 4, Color.BLACK)
+				draw_circle(qn, 3, Color(1, 0.85, 0.2))
 		for p in _pontos():
 			var q: Vector2 = r.position + _uv(p[0].x, p[0].y) * r.size
 			if r.has_point(q):
 				draw_circle(q, p[2] + 2.5, Color.BLACK)
 				draw_circle(q, p[2] + 1, p[1])
+		for mk in _marcas():
+			var qm: Vector2 = r.position + _uv(mk[0].x, mk[0].y) * r.size
+			if r.has_point(qm):
+				_marca(qm, mk[1], 10, f)
 		var pp := r.position + _uv(J.pos.x, J.pos.y) * r.size
 		draw_circle(pp, 11, Color.BLACK)
 		draw_circle(pp, 8, Color(1, 0.2, 0.15))
@@ -886,27 +1092,43 @@ class Atalhos extends Control:
 				draw_arc(c, r, 0, TAU, 32, Color(0.85, 0.7, 0.35), 2.5)
 			var k := barra * 12 + i
 			if k < at.size() and at[k][1] != -1:
-				var txt: String = "Hab." if at[k][1] == 9 else "Item"
-				hud.texto(self, f, c + Vector2(-r, 5 * s), txt, int(13 * s), Color(1, 0.95, 0.8), r * 2, HORIZONTAL_ALIGNMENT_CENTER)
+				# atalho do PC = [id, sacola, casa]: sacola 1..4 = item (icone e quantidade); 9/10/11/0x31 = habilidade
+				if int(at[k][1]) >= 1 and int(at[k][1]) <= 4:
+					var ic: Texture2D = hud.Itens.icone(int(at[k][0]))
+					if ic:
+						draw_texture_rect(ic, Rect2(c - Vector2(r, r) * 0.62, Vector2(r, r) * 1.24), false)
+					var n: int = hud.Jogo.contar_item(int(at[k][0]))
+					hud.texto(self, f, c + Vector2(-r * 0.7, r * 0.62), str(n), int(12 * s), Color.WHITE if n > 0 else Color(1, 0.4, 0.3),
+						r * 1.4, HORIZONTAL_ALIGNMENT_RIGHT)
+				else:
+					hud.texto(self, f, c + Vector2(-r, 5 * s), "Hab.", int(13 * s), Color(1, 0.95, 0.8), r * 2, HORIZONTAL_ALIGNMENT_CENTER)
 			hud.texto(self, f, c + Vector2(-r * 0.55, -r * 0.35), ("" if barra == 0 else "A") + str(i + 1), int(12 * s), Color(1, 1, 1, 0.75))
 
 # ---------------------------------------------------------------- janela do personagem (slots do PC)
-## Mesmos slots e mesma disposicao da janela do PC (IE_Script Ctrl_SlotCtrl GUI 3152, 305 x 329): coluna da esquerda
-## traje, fera, superior, inferior, luvas, botas; duas colunas da direita brincos, aneis, colar/asa, brinco/colar de
-## cash, anel de cash, arma/escudo. Silhuetas vazias = as do PC (Main_ui2.dds). Personagem no meio (arraste para girar).
-## Os atributos (GERAL, BATALHA, PUBLICO, EXPERIENCIA) ficam na janela do lado (JanelaAtributos).
+## Mesmos slots e mesma disposicao da janela do PC (IE_Script Ctrl_SlotCtrl GUI 3152/3157), silhuetas vazias = as do PC
+## (Main_ui2.dds). Aba "Equip.": traje, fera, superior, inferior, luvas, botas | brincos, aneis, colar/asa, cash, arma/escudo.
+## Aba "Forma" (GUI 3158, itens de cash): peito 26, calca 27, luvas 28, botas 29, asa 30, arma de evento 31, e os
+## botoes "Mostrar fato" / "Mostrar armas" como no PC. Personagem no meio (arraste para girar). Tocar no item: detalhe.
 class JanelaPersonagem extends Janela:
 	# [slot do equipamento, imagem vazia, coluna (0 esquerda, 1 e 2 direita), linha]
 	const SLOTS := [[10, "traje", 0, 0], [6, "fera", 0, 1], [1, "superior", 0, 2], [2, "inferior", 0, 3], [3, "luvas", 0, 4],
 		[4, "botas", 0, 5], [24, "brinco", 1, 0], [25, "brinco", 2, 0], [22, "anel", 1, 1], [23, "anel", 2, 1], [21, "colar", 1, 2],
 		[17, "asa", 2, 2], [18, "c_brinco", 1, 3], [19, "c_colar", 2, 3], [20, "c_anel", 1, 4], [7, "arma", 1, 5], [8, "escudo", 2, 5]]
+	const FORMA := [[26, "superior", 0, 1], [27, "inferior", 0, 2], [28, "luvas", 0, 3], [29, "botas", 0, 4], [30, "asa", 2, 3],
+		[31, "arma", 2, 4]]
+	static var mostrar_fato := true
+	static var mostrar_armas := true
 	var _modelo: Node3D
 	var _vista: SubViewportContainer
 	var _dedo := -1
 	var _info: Label
+	var _slots: Control
+	var _aba := 0
+	var _abas := []
+	var _togs := []
 	func _init():
 		titulo = "Personagem"
-		tam = Vector2(330, 470)
+		tam = Vector2(330, 490)
 		lado = -1
 	func montar():
 		var J = hud.Jogo
@@ -916,23 +1138,22 @@ class JanelaPersonagem extends Janela:
 		_info.add_theme_font_size_override("font_size", 14)
 		_info.add_theme_color_override("font_color", Color(0.95, 0.88, 0.7))
 		corpo.add_child(_info)
-		atualizar()
-		var fundo_slot: Texture2D = load("res://telas/arte/equip/fundo.png")
-		for sl in SLOTS:
-			var x: float = 0.0 if sl[2] == 0 else corpo.size.x - 44 - (2 - sl[2]) * 46
-			var r := TextureRect.new()
-			r.texture = load("res://telas/arte/equip/%s.png" % sl[1])
-			r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			r.size = Vector2(44, 44)
-			r.position = Vector2(x, 40 + sl[3] * 47)
-			r.mouse_filter = MOUSE_FILTER_IGNORE
-			if J.equip.has(sl[0]) or J.equip.has(str(sl[0])):
-				r.modulate = Color(1.6, 1.35, 0.8)     # tem item: por enquanto acende (icones dos itens: proximo passo)
-			corpo.add_child(r)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, 36)
+		h.add_theme_constant_override("separation", 4)
+		corpo.add_child(h)
+		for t in [[0, "Equip."], [1, "Forma"]]:
+			var bt := botao(t[1], 90)
+			bt.custom_minimum_size = Vector2(90, 28)
+			bt.add_theme_font_size_override("font_size", 14)
+			bt.toggle_mode = true
+			bt.pressed.connect(func(): _ir(t[0]))
+			h.add_child(bt)
+			_abas.append(bt)
 		# personagem no meio, num mundo 3D proprio
 		_vista = SubViewportContainer.new()
 		_vista.stretch = true
-		_vista.position = Vector2(50, 40)
+		_vista.position = Vector2(50, 70)
 		_vista.size = Vector2(corpo.size.x - 150, 6 * 47 - 3)
 		_vista.mouse_filter = MOUSE_FILTER_IGNORE
 		corpo.add_child(_vista)
@@ -962,14 +1183,66 @@ class JanelaPersonagem extends Janela:
 			if l:
 				l.queue_free()
 			vp.add_child(_modelo)
+		_slots = Control.new()
+		_slots.size = corpo.size
+		_slots.mouse_filter = MOUSE_FILTER_IGNORE
+		corpo.add_child(_slots)
+		for t in [["Mostrar fato", true], ["Mostrar armas", false]]:
+			var bt := botao(t[0], 134)
+			bt.custom_minimum_size = Vector2(134, 26)
+			bt.add_theme_font_size_override("font_size", 13)
+			bt.toggle_mode = true
+			bt.button_pressed = mostrar_fato if t[1] else mostrar_armas
+			bt.position = Vector2(corpo.size.x - 134, 72 + _togs.size() * 30)
+			bt.toggled.connect(func(on):
+				if t[1]:
+					mostrar_fato = on
+				else:
+					mostrar_armas = on
+				hud.mundo.aviso_rapido("%s: %s" % [t[0], "sim" if on else "nao"]))
+			corpo.add_child(bt)
+			_togs.append(bt)
 		var at := botao("Atributos", 140)
-		at.position = Vector2((corpo.size.x - 140) * 0.5, 6 * 47 + 44)
+		at.position = Vector2((corpo.size.x - 140) * 0.5, 6 * 47 + 76)
 		at.pressed.connect(func(): hud.abrir("atributos"))
 		corpo.add_child(at)
+		J.inventario_mudou.connect(atualizar)
+		_ir(0)
+	func _ir(a: int):
+		_aba = a
+		for i in _abas.size():
+			_abas[i].button_pressed = i == a
+		for t in _togs:
+			t.visible = a == 1
+		atualizar()
 	func atualizar():
-		if _info:
-			var J = hud.Jogo
-			_info.text = "Nv %d   %s\n%s" % [J.nivel, J.nome_classe(J.classe), J.nome]
+		if _info == null:
+			return
+		var J = hud.Jogo
+		_info.text = "Nv %d   %s\n%s" % [J.nivel, J.nome_classe(J.classe), J.nome]
+		for c in _slots.get_children():
+			c.queue_free()
+		for sl in (SLOTS if _aba == 0 else FORMA):
+			var x: float = 0.0 if sl[2] == 0 else corpo.size.x - 44 - (2 - sl[2]) * 46
+			var it: int = int(J.equip.get(sl[0], 0))
+			var b := TextureButton.new()
+			b.ignore_texture_size = true
+			b.stretch_mode = TextureButton.STRETCH_SCALE
+			b.texture_normal = load("res://telas/arte/equip/%s.png" % sl[1])
+			b.size = Vector2(44, 44)
+			b.position = Vector2(x, 70 + sl[3] * 47)
+			b.focus_mode = FOCUS_NONE
+			if it:
+				var ic := TextureRect.new()
+				ic.texture = hud.Itens.icone(it)
+				ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+				ic.position = Vector2(5, 5)
+				ic.size = Vector2(34, 34)
+				ic.mouse_filter = MOUSE_FILTER_IGNORE
+				b.add_child(ic)
+				var slot: int = sl[0]
+				b.pressed.connect(func(): hud.abrir("item", {"item": it, "qtd": 1, "c": 0, "s": slot, "vestido": true}))
+			_slots.add_child(b)
 	func _input(e):
 		if _vista == null:
 			return
@@ -1035,9 +1308,9 @@ class JanelaAtributos extends Janela:
 		linhas.append(["Bloqueio", v.call("bloqueio", "%.0f"), "", "Mult. critico", v.call("mult_crit", "%.1f"), ""])
 		linhas.append(["Inverter dano", v.call("reflete"), "", "Vel. ataque", v.call("vel_atq", "%.2f"), ""])
 		linhas.append(["Absorcao HP", v.call("absorve_hp"), "", "Vel. invocacao", v.call("vel_hab"), ""])
-		linhas.append(["Absorcao MP", v.call("absorve_mp"), ""])
+		linhas.append(["Fletta", str(J.fletta[2]), "", "Absorcao MP", v.call("absorve_mp"), ""])
 		linhas.append(["Publico"])
-		linhas.append(["Conta PK", "-", "", "Reputacao", "-", ""])
+		linhas.append(["Conta PK", str(J.conta_pk), "", "Reputacao", "-", ""])
 		linhas.append(["Experiencia"])
 		linhas.append(["%d / %d" % [J.experiencia, J.exp_proximo]])
 		for l in linhas:
@@ -1063,3 +1336,570 @@ class JanelaAtributos extends Janela:
 		if st.is_empty():
 			hud.texto(_quadro, f, Vector2(0, _quadro.size.y - 6), "(o servidor ainda nao mandou os atributos)", 10,
 				Color(1, 1, 1, 0.5), larg, HORIZONTAL_ALIGNMENT_CENTER)
+
+# ---------------------------------------------------------------- grade de casas (inventario, loja, armazem, gacha)
+## itens: [{item, qtd, s?}]; por_casa = usa o campo "s" como numero da casa (inventario do PC); capacidade = casas ativas.
+class Grade extends Control:
+	signal tocou(v: Dictionary)
+	var hud
+	var itens := []
+	var colunas := 8
+	var linhas := 7
+	var lado_casa := 48.0
+	var capacidade := 56
+	var por_casa := false
+	var vazio := ""
+	var preco := false                  # loja: mostra o preco embaixo
+	var rolagem := 0
+	var _casa: Texture2D
+	var _ini := Vector2.ZERO
+	func _ready():
+		mouse_filter = MOUSE_FILTER_STOP
+		size = Vector2(colunas, linhas) * lado_casa
+		_casa = hud.imagem("casa")
+	func _mapa() -> Dictionary:
+		var m := {}
+		for i in itens.size():
+			var v: Dictionary = itens[i]
+			m[int(v.get("s", i)) if por_casa else i] = v
+		return m
+	func _gui_input(e):
+		if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+			if e.pressed:
+				_ini = e.position
+			elif e.position.distance_to(_ini) < 14:
+				var c := int(e.position.x / lado_casa)
+				var l := int(e.position.y / lado_casa) + rolagem
+				var m := _mapa()
+				var k := l * colunas + c
+				if m.has(k):
+					tocou.emit(m[k])
+			accept_event()
+		elif e is InputEventMouseMotion and e.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			var tot := int(ceil(maxf(capacidade, itens.size()) / float(colunas)))
+			if absf(e.position.y - _ini.y) > lado_casa * 0.8 and tot > linhas:
+				rolagem = clampi(rolagem + (-1 if e.position.y > _ini.y else 1), 0, tot - linhas)
+				_ini = e.position
+				queue_redraw()
+			accept_event()
+	func _draw():
+		var f := get_theme_default_font()
+		var m := _mapa()
+		for l in linhas:
+			for c in colunas:
+				var k := (l + rolagem) * colunas + c
+				var r := Rect2(Vector2(c, l) * lado_casa + Vector2(1, 1), Vector2(lado_casa - 2, lado_casa - 2))
+				var ativa := k < capacidade
+				if _casa:
+					draw_texture_rect(_casa, r, false, Color(1, 1, 1, 1.0 if ativa else 0.3))
+				else:
+					draw_rect(r, Color(0.08, 0.07, 0.06, 0.9 if ativa else 0.3))
+				if m.has(k):
+					var v: Dictionary = m[k]
+					var ic: Texture2D = hud.Itens.icone(int(v["item"]))
+					var ri := r.grow(-lado_casa * 0.12)
+					if ic:
+						draw_texture_rect(ic, ri, false)
+					else:
+						hud.texto(self, f, ri.position + Vector2(0, ri.size.y * 0.6), hud.Itens.info(int(v["item"]))["nome"].left(6), 9, Color.WHITE)
+					var q := int(v.get("qtd", 1))
+					if q > 1:
+						hud.texto(self, f, Vector2(r.position.x, r.end.y - 3), str(q), 12, Color.WHITE, r.size.x - 4, HORIZONTAL_ALIGNMENT_RIGHT)
+					if v.get("raro", false):
+						draw_rect(r.grow(-1), Color(1, 0.8, 0.2), false, 2.0)
+					if preco:
+						hud.texto(self, f, Vector2(r.position.x, r.end.y - 3), str(v.get("preco", "")), 9, Color(1, 0.88, 0.45), r.size.x,
+							HORIZONTAL_ALIGNMENT_CENTER)
+		if itens.is_empty() and vazio != "":
+			hud.texto(self, f, Vector2(10, size.y * 0.45), vazio, 13, Color(1, 1, 1, 0.7), size.x - 20, HORIZONTAL_ALIGNMENT_CENTER)
+
+# ---------------------------------------------------------------- detalhe do item (tocar num item)
+## dados: {item, qtd, c, s} do inventario, ou vestido (c 0), ou presente (uid), ou loja (comprar), ou armazem (casa).
+class JanelaItem extends Janela:
+	var _qtd := 1
+	var _lq: Label
+	func _init():
+		titulo = "Item"
+		tam = Vector2(380, 330)
+	func montar():
+		var J = hud.Jogo
+		var it: int = int(dados.get("item", 0))
+		var info: Dictionary = hud.Itens.info(it)
+		var ic := TextureRect.new()
+		ic.texture = hud.Itens.icone(it)
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.size = Vector2(56, 56)
+		corpo.add_child(ic)
+		var nm := RichTextLabel.new()
+		nm.bbcode_enabled = false
+		nm.scroll_active = false
+		nm.text = info["nome"]
+		nm.position = Vector2(66, 0)
+		nm.size = Vector2(corpo.size.x - 66, 44)
+		nm.add_theme_font_size_override("normal_font_size", 16)
+		nm.add_theme_color_override("default_color", Color(1, 0.9, 0.6))
+		corpo.add_child(nm)
+		var sub := Label.new()
+		var req := []
+		if int(info.get("nivel", 0)) > 1:
+			req.append("Nivel %d" % int(info["nivel"]))
+		if int(dados.get("qtd", 1)) > 1:
+			req.append("Quantidade %d" % int(dados["qtd"]))
+		if dados.has("preco"):
+			req.append("Preco %s" % JanelaInventario._milhar(int(dados["preco"])))
+		sub.text = "   ".join(req)
+		sub.position = Vector2(66, 44)
+		sub.add_theme_font_size_override("font_size", 13)
+		corpo.add_child(sub)
+		var ds := RichTextLabel.new()
+		ds.bbcode_enabled = false
+		ds.text = info.get("desc", "")
+		ds.position = Vector2(0, 64)
+		ds.size = Vector2(corpo.size.x, 120)
+		ds.add_theme_font_size_override("normal_font_size", 13)
+		ds.add_theme_color_override("default_color", Color(0.85, 0.85, 0.8))
+		corpo.add_child(ds)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, corpo.size.y - 42)
+		h.add_theme_constant_override("separation", 6)
+		corpo.add_child(h)
+		var acoes := []
+		if dados.get("so_ver", false):
+			pass
+		elif dados.has("presente"):
+			acoes.append(["Pegar", func(): J.presente_pegar(int(dados["presente"]))])
+		elif dados.has("comprar"):
+			_lq = Label.new()
+			for t in [["-", -1], ["+", 1], ["+10", 10]]:
+				acoes.append([t[0], func(): _mudar(t[1])])
+			acoes.append(["Comprar", func(): J.comprar(int(dados["comprar"]), it, _qtd)])
+		elif dados.has("casa_armazem"):
+			acoes.append(["Tirar", func(): J.armazem_tirar(int(dados["casa_armazem"]))])
+		elif dados.get("vestido", false):
+			acoes.append(["Tirar", func(): J.tirar(int(dados["s"]), it)])
+		else:
+			var c: int = int(dados.get("c", 1))
+			var sl: int = int(dados.get("s", 0))
+			if hud.Itens.vestivel(it):
+				acoes.append(["Vestir", func(): J.vestir(c, sl, it)])
+			else:
+				acoes.append(["Usar", func(): J.usar_item(c, sl, it)])
+			if hud.janelas.has("loja"):
+				var v: int = int(hud.janelas["loja"].dados.get("eid", 0))
+				acoes.append(["Vender", func(): J.vender(c, sl, it, v, int(dados.get("qtd", 1)))])
+			if hud.janelas.has("armazem"):
+				acoes.append(["Guardar", func(): J.armazem_guardar(c, sl, it, int(dados.get("qtd", 1)), hud.janelas["armazem"].casa_livre())])
+			acoes.append(["Jogar fora", func(): J.jogar_fora(c, sl, it)])
+		acoes.append(["Fechar", func(): pass])
+		for a in acoes:
+			var b := botao(a[0], 80 if a[0].length() > 3 else 46)
+			b.pressed.connect(func():
+				a[1].call()
+				if a[0] not in ["-", "+", "+10"]:
+					hud.fechar(nome))
+			h.add_child(b)
+		if _lq:
+			_lq.text = "Quantidade: 1"
+			_lq.position = Vector2(0, corpo.size.y - 70)
+			_lq.add_theme_font_size_override("font_size", 14)
+			corpo.add_child(_lq)
+	func _mudar(d: int):
+		_qtd = clampi(_qtd + d, 1, maxi(1, int(hud.Itens.info(int(dados["item"])).get("pilha", 1))))
+		_lq.text = "Quantidade: %d   Total: %s" % [_qtd, JanelaInventario._milhar(_qtd * int(dados.get("preco", 0)))]
+
+# ---------------------------------------------------------------- missoes
+## Lista das missoes ativas (09/02) a esquerda e o detalhe a direita: objetivo com progresso, Acompanhar (no maximo 2
+## ao lado do mini-mapa) e Desistir (09/05). Pegar e entregar e no NPC, como no PC.
+class JanelaMissoes extends Janela:
+	var _lista: ItemList
+	var _det: RichTextLabel
+	var _acomp: Button
+	var _ids := []
+	func _init():
+		titulo = "Missoes"
+		tam = Vector2(700, 440)
+	func montar():
+		_lista = ItemList.new()
+		_lista.size = Vector2(250, corpo.size.y)
+		_lista.add_theme_font_size_override("font_size", 14)
+		_lista.item_selected.connect(func(i): _mostrar())
+		corpo.add_child(_lista)
+		_det = RichTextLabel.new()
+		_det.bbcode_enabled = true
+		_det.position = Vector2(262, 0)
+		_det.size = Vector2(corpo.size.x - 262, corpo.size.y - 50)
+		_det.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(_det)
+		var h := HBoxContainer.new()
+		h.position = Vector2(262, corpo.size.y - 42)
+		h.add_theme_constant_override("separation", 8)
+		corpo.add_child(h)
+		_acomp = botao("Acompanhar", 150)
+		_acomp.toggle_mode = true
+		_acomp.toggled.connect(_acompanhar)
+		h.add_child(_acomp)
+		var dz := botao("Desistir", 120)
+		dz.pressed.connect(func():
+			var q := _sel()
+			if q > 0:
+				hud.Jogo.missao_desistir(q))
+		h.add_child(dz)
+		hud.Jogo.missoes_mudaram.connect(atualizar)
+		atualizar()
+	func _sel() -> int:
+		var s := _lista.get_selected_items()
+		return _ids[s[0]] if not s.is_empty() and s[0] < _ids.size() else -1
+	func atualizar():
+		if _lista == null:
+			return
+		var q0 := _sel()
+		_lista.clear()
+		_ids = []
+		for q in hud.Jogo.missoes:
+			var m: Dictionary = hud.Missoes.dados(q)
+			var pr: bool = hud.Missoes.pronta(q, hud.Jogo.missoes[q])
+			_lista.add_item(("(pronta) " if pr else "") + String(m.get("t", "Missao %d" % q)))
+			_ids.append(q)
+		if _ids.is_empty():
+			_det.text = "[color=#bbbbbb]Nenhuma missao ativa. Fale com os NPCs que tem [color=#ffd040]![/color] no mapa.[/color]"
+			return
+		var i := maxi(0, _ids.find(q0))
+		_lista.select(i)
+		_mostrar()
+	func _mostrar():
+		var q := _sel()
+		if q < 0:
+			return
+		var m: Dictionary = hud.Missoes.dados(q)
+		var pr: Array = hud.Jogo.missoes.get(q, [])
+		var t := "[color=#ffd890][b]%s[/b][/color]\n\n" % m.get("t", "")
+		t += "[color=#ffcc66]Objetivo:[/color] %s\n" % m.get("g", "")
+		t += "[color=#aaffaa]%s[/color]\n\n" % hud.Missoes.linha(q, pr, hud.nome_npc)
+		if hud.Missoes.pronta(q, pr):
+			t += "[color=#80ff80]Pronta: volte a %s para entregar.[/color]\n\n" % hud.nome_npc(int(m.get("f", 0)))
+		t += "[color=#cccccc]%s[/color]" % m.get("d", "")
+		if int(m.get("x", 0)) > 0:
+			t += "\n\n[color=#ffd890]Recompensa:[/color] %s de experiencia" % JanelaInventario._milhar(int(m["x"]))
+		_det.text = t
+		_acomp.set_pressed_no_signal(q in hud.Jogo.acompanhar)
+	func _acompanhar(on: bool):
+		var q := _sel()
+		if q < 0:
+			return
+		var a: Array = hud.Jogo.acompanhar
+		if on and not q in a:
+			if a.size() >= 2:
+				a.pop_front()
+			a.append(q)
+		elif not on:
+			a.erase(q)
+		hud.Jogo.missoes_mudaram.emit()
+
+## missoes acompanhadas (no maximo 2) do lado direito, embaixo do mini-mapa; tocar abre a janela de missoes
+class Rastreador extends Control:
+	var hud
+	var _dedo := -1
+	func _ready():
+		mouse_filter = MOUSE_FILTER_IGNORE
+		set_anchors_preset(PRESET_FULL_RECT)
+	func _caixa() -> Rect2:
+		var s: float = hud.S()
+		var n: int = mini(2, hud.Jogo.acompanhar.size())
+		return Rect2(hud.de_direita(270, 266), Vector2(266, 8 + n * 52) * s)
+	func _input(e):
+		if e is InputEventScreenTouch and not hud.aberta() and not hud.Jogo.acompanhar.is_empty():
+			if e.pressed and _dedo < 0 and _caixa().has_point(e.position):
+				_dedo = e.index
+				get_viewport().set_input_as_handled()
+			elif not e.pressed and e.index == _dedo:
+				_dedo = -1
+				get_viewport().set_input_as_handled()
+				hud.abrir("missoes")
+	func _process(_d):
+		queue_redraw()
+	func _draw():
+		var J = hud.Jogo
+		if J.acompanhar.is_empty():
+			return
+		var s: float = hud.S()
+		var f := get_theme_default_font()
+		var r := _caixa()
+		draw_rect(r, Color(0, 0, 0, 0.45))
+		draw_rect(r, Color(0.6, 0.48, 0.28, 0.7), false, 1.5)
+		var y := r.position.y + 4 * s
+		for q in J.acompanhar.slice(0, 2):
+			if not J.missoes.has(q):
+				continue
+			var m: Dictionary = hud.Missoes.dados(q)
+			var pr: Array = J.missoes[q]
+			var pronta: bool = hud.Missoes.pronta(q, pr)
+			hud.texto(self, f, Vector2(r.position.x + 6 * s, y + 16 * s), String(m.get("t", "")), int(13 * s),
+				Color(0.5, 1, 0.5) if pronta else Color(1, 0.85, 0.45), r.size.x - 12 * s)
+			var l: String = ("Entregar a " + hud.nome_npc(int(m.get("f", 0)))) if pronta else hud.Missoes.linha(q, pr, hud.nome_npc)
+			hud.texto(self, f, Vector2(r.position.x + 10 * s, y + 36 * s), l, int(11 * s), Color(0.9, 0.9, 0.9), r.size.x - 16 * s)
+			y += 52 * s
+
+# ---------------------------------------------------------------- conversa com NPC
+## Tocar num NPC: o personagem vai ate ele e abre esta janela, com a fala do PC (npcDialogue) e os botoes do que ele faz:
+## missoes para pegar / entregar / falar, Loja (npcShop), Armazem, Correio (npcInfo, mascaras de funcao).
+class JanelaNpc extends Janela:
+	var _txt: RichTextLabel
+	var _bts: VBoxContainer
+	var npc := 0
+	var eid := 0
+	func _init():
+		titulo = "NPC"
+		tam = Vector2(560, 400)
+	func montar():
+		npc = int(dados.get("npc", 0))
+		eid = int(dados.get("eid", 0))
+		titulo = hud.nome_npc(npc)
+		_txt = RichTextLabel.new()
+		_txt.bbcode_enabled = true
+		_txt.size = Vector2(corpo.size.x, 150)
+		_txt.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(_txt)
+		var sc := ScrollContainer.new()
+		sc.position = Vector2(0, 156)
+		sc.size = Vector2(corpo.size.x, corpo.size.y - 156)
+		corpo.add_child(sc)
+		_bts = VBoxContainer.new()
+		_bts.custom_minimum_size = Vector2(corpo.size.x - 10, 0)
+		_bts.add_theme_constant_override("separation", 6)
+		sc.add_child(_bts)
+		hud.Jogo.missoes_mudaram.connect(atualizar)
+		# objetivo "falar com" este NPC: conta na hora (como o clique no PC)
+		for q in hud.Jogo.missoes:
+			for ob in hud.Missoes.dados(q).get("o", []):
+				if int(ob[1]) == 8 and int(ob[2]) == npc and int(hud.Jogo.missoes[q][int(ob[0])]) < 1:
+					hud.Jogo.missao_falar(q, npc)
+		atualizar()
+	func _get_titulo() -> String:
+		return titulo
+	func atualizar():
+		if _bts == null:
+			return
+		var J = hud.Jogo
+		var fn: Array = hud.Missoes.funcoes(npc)
+		_txt.text = String(fn[3]) if fn.size() > 3 and String(fn[3]) != "" else "Ola, viajante."
+		for c in _bts.get_children():
+			c.queue_free()
+		for q in J.missoes:
+			var m: Dictionary = hud.Missoes.dados(q)
+			if int(m.get("f", 0)) == npc and hud.Missoes.pronta(q, J.missoes[q]):
+				_botao("Entregar: " + String(m.get("t", "")), func(): _texto_missao(q, true))
+		for q in hud.Missoes.disponiveis(npc, J.nivel, J.missoes, J.missoes_feitas):
+			_botao("Missao: " + String(hud.Missoes.dados(q).get("t", "")), func(): _texto_missao(q, false))
+		var a: int = int(fn[0])
+		var b: int = int(fn[1])
+		if int(fn[2]) > 0 and hud.Missoes.loja(int(fn[2])).size() > 0:
+			_botao("Loja", func():
+				hud.fechar(nome)
+				hud.abrir("loja", {"eid": eid, "npc": npc, "lista": int(fn[2])})
+				if not hud.janelas.has("inventario"):
+					hud.abrir("inventario"))
+		if a >> 17 & 1:
+			_botao("Armazem", func():
+				hud.fechar(nome)
+				hud.abrir("armazem", {"eid": eid, "npc": npc})
+				if not hud.janelas.has("inventario"):
+					hud.abrir("inventario"))
+		if b >> 25 & 1:
+			_botao("Correio", func():
+				J.cartas_novas = 0
+				hud._alertas()
+				hud.mundo.aviso_rapido("Correio: a caixa de cartas no celular e o proximo passo."))
+		if a >> 13 & 1:
+			_botao("Teleporte", func(): hud.mundo.aviso_rapido("Teleporte: em breve."))
+		_botao("Sair", func(): hud.fechar(nome))
+	func _botao(t: String, cb: Callable):
+		var bt := botao(t, corpo.size.x - 10)
+		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		bt.clip_text = true
+		bt.pressed.connect(cb)
+		_bts.add_child(bt)
+	func _texto_missao(q: int, entregar: bool):
+		var m: Dictionary = hud.Missoes.dados(q)
+		_txt.text = "[color=#ffd890][b]%s[/b][/color]\n%s\n\n[color=#ffcc66]Objetivo:[/color] %s" % [m.get("t", ""),
+			m.get("e" if entregar else "d", ""), m.get("g", "")]
+		for c in _bts.get_children():
+			c.queue_free()
+		if entregar:
+			_botao("Entregar", func():
+				hud.Jogo.missao_entregar(q)
+				hud.fechar(nome))
+		else:
+			_botao("Aceitar", func():
+				hud.Jogo.missao_pegar(q)
+				hud.fechar(nome))
+		_botao("Voltar", atualizar)
+
+# ---------------------------------------------------------------- loja do NPC (npcShop / npcShopItem do PC)
+## Itens na ordem do PC, preco do itemBase. Tocar: detalhe com quantidade e Comprar (06/0d). Com a loja aberta, o
+## detalhe dos itens do inventario mostra Vender (06/0e).
+class JanelaLoja extends Janela:
+	var grade: Grade
+	func _init():
+		titulo = "Loja"
+		tam = Vector2(430, 470)
+		lado = -1
+	func montar():
+		titulo = hud.nome_npc(int(dados.get("npc", 0)))
+		grade = Grade.new()
+		grade.hud = hud
+		grade.colunas = 8
+		grade.linhas = 7
+		grade.lado_casa = 48
+		grade.preco = true
+		var lst := []
+		for it in hud.Missoes.loja(int(dados.get("lista", 0))):
+			lst.append({"item": it, "qtd": 1, "preco": int(hud.Itens.info(it).get("preco", 0))})
+		grade.itens = lst
+		grade.capacidade = maxi(56, lst.size())
+		grade.tocou.connect(func(v): hud.abrir("item", {"item": v["item"], "qtd": 1, "preco": v["preco"], "comprar": int(dados.get("eid", 0))}))
+		corpo.add_child(grade)
+		var l := RichTextLabel.new()
+		l.text = "Toque no item para comprar. Para vender, toque no item do inventario."
+		l.position = Vector2(0, 7 * 48 + 6)
+		l.size = Vector2(corpo.size.x, 44)
+		l.scroll_active = false
+		l.add_theme_font_size_override("normal_font_size", 13)
+		corpo.add_child(l)
+
+# ---------------------------------------------------------------- armazem (06/2e, 06/1c, 06/1a, 06/1b)
+class JanelaArmazem extends Janela:
+	var grade: Grade
+	func _init():
+		titulo = "Armazem"
+		tam = Vector2(430, 470)
+		lado = -1
+	func montar():
+		grade = Grade.new()
+		grade.hud = hud
+		grade.colunas = 8
+		grade.linhas = 7
+		grade.lado_casa = 48
+		grade.por_casa = true
+		grade.tocou.connect(func(v): hud.abrir("item", {"item": v["item"], "qtd": v["qtd"], "casa_armazem": v["s"]}))
+		corpo.add_child(grade)
+		var l := RichTextLabel.new()
+		l.text = "Toque no item para tirar. Para guardar, toque no item do inventario (taxa de 10 de ouro)."
+		l.position = Vector2(0, 7 * 48 + 6)
+		l.size = Vector2(corpo.size.x, 44)
+		l.scroll_active = false
+		l.add_theme_font_size_override("normal_font_size", 13)
+		corpo.add_child(l)
+		hud.Jogo.armazem_mudou.connect(atualizar)
+		hud.Jogo.armazem_abrir(int(dados.get("eid", dados.get("npc", 0))))
+		atualizar()
+	func casa_livre() -> int:
+		for i in maxi(32, hud.Jogo.armazem_cap):
+			if not hud.Jogo.armazem.has(i):
+				return i
+		return 0
+	func atualizar():
+		if grade == null:
+			return
+		var lst := []
+		for k in hud.Jogo.armazem:
+			var v: Dictionary = hud.Jogo.armazem[k]
+			lst.append({"item": v["item"], "qtd": v["qtd"], "s": k})
+		grade.itens = lst
+		grade.capacidade = maxi(32, hud.Jogo.armazem_cap)
+		grade.queue_redraw()
+	func fechou():
+		hud.Jogo.armazem_npc = -1
+
+# ---------------------------------------------------------------- gacha (15/02, 15/03, 15/04)
+## O PC tem 4 maquinas iguais por tipo; no celular fica 1. Os 3 tipos (abas) com o preco em moedas do servidor
+## (data/gacha.json: 2, 8 e 4 moedas). Moedas = itens da categoria 69 no inventario.
+class JanelaGacha extends Janela:
+	var grade: Grade
+	var aba := 0
+	var _abas: HBoxContainer
+	var _info: Label
+	var _res: Label
+	var _girar: Button
+	func _init():
+		titulo = "Gacha"
+		tam = Vector2(560, 480)
+	func montar():
+		_abas = HBoxContainer.new()
+		_abas.add_theme_constant_override("separation", 6)
+		corpo.add_child(_abas)
+		grade = Grade.new()
+		grade.hud = hud
+		grade.position = Vector2(0, 40)
+		grade.colunas = 10
+		grade.linhas = 4
+		grade.lado_casa = 51
+		grade.capacidade = 40
+		grade.tocou.connect(func(v): hud.abrir("item", {"item": v["item"], "qtd": v["qtd"], "so_ver": true}))
+		corpo.add_child(grade)
+		_info = Label.new()
+		_info.position = Vector2(0, 40 + 4 * 51 + 6)
+		_info.size = Vector2(corpo.size.x, 26)
+		_info.add_theme_font_size_override("font_size", 16)
+		_info.add_theme_color_override("font_color", Color(1, 0.85, 0.4))
+		corpo.add_child(_info)
+		_res = Label.new()
+		_res.position = Vector2(0, 40 + 4 * 51 + 36)
+		_res.size = Vector2(corpo.size.x, 50)
+		_res.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_res.add_theme_font_size_override("font_size", 16)
+		corpo.add_child(_res)
+		_girar = botao("Girar", 180)
+		_girar.position = Vector2((corpo.size.x - 180) * 0.5, corpo.size.y - 44)
+		_girar.pressed.connect(_gira)
+		corpo.add_child(_girar)
+		hud.Jogo.gacha_mudou.connect(atualizar)
+		hud.Jogo.inventario_mudou.connect(atualizar)
+		hud.Jogo.gacha_premio.connect(func(it, q):
+			_res.text = "Voce ganhou: %s%s" % [hud.Itens.info(it)["nome"], (" x%d" % q) if q > 1 else ""]
+			_res.add_theme_color_override("font_color", Color(0.5, 1, 0.5)))
+		hud.Jogo.gacha_lista()
+		atualizar()
+	func _maq() -> Dictionary:
+		var g: Array = hud.Jogo.gacha
+		return g[aba] if aba < g.size() else {}
+	func atualizar():
+		if grade == null:
+			return
+		var g: Array = hud.Jogo.gacha
+		if _abas.get_child_count() != g.size():
+			for c in _abas.get_children():
+				c.queue_free()
+			for i in g.size():
+				var bt := botao("Maquina %d" % (i + 1), 130)
+				bt.toggle_mode = true
+				bt.pressed.connect(func(): _ir(i))
+				_abas.add_child(bt)
+			if not g.is_empty():
+				_ir(aba)
+		for i in _abas.get_child_count():
+			_abas.get_child(i).set_pressed_no_signal(i == aba)
+		var m := _maq()
+		var lst := []
+		for p in hud.Jogo.gacha_premios.get(int(m.get("m", -1)), []):
+			lst.append({"item": p[0], "qtd": p[1], "raro": p[3] != 0})
+		grade.itens = lst
+		grade.vazio = "Carregando premios..." if not m.is_empty() else "Nenhuma maquina no servidor."
+		grade.queue_redraw()
+		var md: Array = hud.Jogo.moedas()
+		_info.text = "Moedas necessarias: %d      Moedas disponiveis: %d" % [int(m.get("custo", 0)), md[0]]
+		_girar.disabled = m.is_empty() or md[0] < int(m.get("custo", 1))
+	func _ir(i: int):
+		aba = i
+		var m := _maq()
+		if not m.is_empty() and not hud.Jogo.gacha_premios.has(int(m["m"])):
+			hud.Jogo.gacha_ver(int(m["m"]))
+		_res.text = ""
+		atualizar()
+	func _gira():
+		var m := _maq()
+		var md: Array = hud.Jogo.moedas()
+		if m.is_empty() or md[1] < 0:
+			return
+		_res.text = "Girando..."
+		_res.add_theme_color_override("font_color", Color.WHITE)
+		hud.Jogo.gacha_girar(int(m["m"]), md[1], md[2])
