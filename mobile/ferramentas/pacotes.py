@@ -21,7 +21,7 @@ PACOTES = {
                     'titulo': 'Personagens e roupas'},
     'npcs': {'pastas': ['modelos/npc'], 'arquivos': ['dados/npcs.json'], 'titulo': 'Monstros e NPCs'},
     'itens': {'pastas': ['telas/arte/icones'], 'arquivos': ['dados/itens.json', 'dados/missoes.json', 'dados/mapa_npcs.json',
-              'dados/npc_funcoes.json', 'dados/lojas.json'], 'titulo': 'Itens, missoes e lojas'},
+              'dados/npc_funcoes.json', 'dados/lojas.json', 'dados/itens_attr.json'], 'titulo': 'Itens, missoes e lojas'},
 }
 RECURSO = ('.png', '.glb', '.tscn', '.tres', '.gdshader', '.jpg', '.ogg', '.wav', '.gd')
 VERSAO_APK = None
