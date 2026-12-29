@@ -15,7 +15,7 @@ PACOTES = {
         'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd', 'telas/botao.gd',
         'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader', 'vento.gdshader',
         'barra_vida.gdshader',
-        'dados/classes.json'], 'titulo': 'Codigo do jogo'},
+        'dados/classes.json', 'dados/armas.json'], 'titulo': 'Codigo do jogo'},
     'berneo': {'pastas': ['mapa/berneo'], 'arquivos': [], 'titulo': 'Mapa de Berneo'},
     'personagens': {'pastas': ['modelos/personagem', 'modelos/roupa'], 'arquivos': ['dados/roupas.json'],
                     'titulo': 'Personagens e roupas'},

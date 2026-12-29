@@ -13,7 +13,7 @@ signal entidade_apareceu(id: int)
 signal entidade_moveu(id: int)
 signal entidade_sumiu(id: int)
 signal entidade_dano(id: int, dano: int)       # 05/02: alguem levou dano (hp ja atualizado em entidades[id])
-signal entidade_ataca(id: int)                 # 05/00: um monstro comecou a atacar
+signal entidade_ataca(id: int, golpe: int)     # 05/00: monstro ou outro jogador comecou a atacar (+6 = no do golpe)
 signal meu_hp
 signal golpe(alvo: int, dano: int, tipo: int, meu: bool)   # cada numero de dano (alvo -1 = eu; tipo 2 critico, 4 errou)
 signal entidade_hp(id: int)                    # 08/06: HP certo do monstro (o servidor manda depois de cada golpe)
@@ -45,7 +45,6 @@ var hp := 0                          # meu HP/MP (08/00), para a interface que v
 var hp_max := 1
 var mp := 0
 var mp_max := 1
-const GOLPE_PARAM := 0x28b   # +6 do 05/00 e 05/01 que o cliente do PC manda no golpe comum (log do servidor)
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -143,7 +142,7 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 		if d.size() >= 5:
 			var quem := Pacote.ler_u32be(d, 1)
 			if not (d[0] == 0 and quem == eid) and entidades.has(quem & 0xffff):
-				entidade_ataca.emit(quem & 0xffff)
+				entidade_ataca.emit(quem & 0xffff, Pacote.ler_u32be(d, 6) if d.size() >= 10 else 0)
 	elif cat == 0x08 and sub == 0x06:
 		# 08/06 HP do monstro: +0 tipo, +1 eid BE, +9 HP BE
 		if d.size() >= 13 and d[0] == 1:
@@ -292,22 +291,22 @@ func _dano(d: PackedByteArray) -> void:
 		entidade_dano.emit(k, dano)
 
 ## golpe comum, igual ao PC: 05/00 (inicio, 49 bytes) e depois 05/01 (acerto, 32 bytes) no mesmo alvo.
-## 05/00: +0 tipo 0, +1 eid BE, +5 modo 0, +6 0x28b BE, +10 minha posicao, +22 angulo, +26 tipo do alvo (1 monstro),
+## 05/00: +0 tipo 0, +1 eid BE, +5 modo 0, +6 numero do golpe BE (= animacao AN<n> do corpo: o PC toca essa), +10 minha posicao, +22 angulo, +26 tipo do alvo (1 monstro),
 ##        +27 id do alvo BE, +31 posicao do alvo, +43 f32, +47 resultado (o servidor devolve 0x0024)
 ## 05/01: o mesmo ate +22, +26 numero de alvos (1), +27 tipo, +28 id BE. O servidor calcula dano, drop e experiencia.
-func _cabeca_golpe(alvo_pos: Vector3) -> PackedByteArray:
+func _cabeca_golpe(alvo_pos: Vector3, golpe: int) -> PackedByteArray:
 	var d := PackedByteArray([0])
 	d.append_array(Pacote.u32be(eid))
 	d.append(0)
-	d.append_array(Pacote.u32be(GOLPE_PARAM))
+	d.append_array(Pacote.u32be(golpe))
 	for v in [pos.x, pos.y, pos.z]:
 		d.append_array(_f32(v))
 	angulo = fposmod(atan2(alvo_pos.x - pos.x, alvo_pos.y - pos.y) + PI, TAU)
 	d.append_array(_f32(angulo))
 	return d
 
-func golpe_inicio(alvo_eid: int, alvo_pos: Vector3) -> void:
-	var d := _cabeca_golpe(alvo_pos)
+func golpe_inicio(alvo_eid: int, alvo_pos: Vector3, golpe: int) -> void:
+	var d := _cabeca_golpe(alvo_pos, golpe)
 	d.append(1)
 	d.append_array(Pacote.u32be(alvo_eid))
 	for v in [alvo_pos.x, alvo_pos.y, alvo_pos.z, 55.0]:
@@ -315,8 +314,8 @@ func golpe_inicio(alvo_eid: int, alvo_pos: Vector3) -> void:
 	d.append_array(PackedByteArray([0, 0]))
 	conexao.enviar(0x05, 0x00, d)
 
-func golpe_acerto(alvo_eid: int, alvo_pos: Vector3) -> void:
-	var d := _cabeca_golpe(alvo_pos)
+func golpe_acerto(alvo_eid: int, alvo_pos: Vector3, golpe: int) -> void:
+	var d := _cabeca_golpe(alvo_pos, golpe)
 	d.append_array(PackedByteArray([1, 1]))
 	d.append_array(Pacote.u32be(alvo_eid))
 	conexao.enviar(0x05, 0x01, d)

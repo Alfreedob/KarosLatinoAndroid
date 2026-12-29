@@ -45,6 +45,10 @@ const ACERTO := 0.45            # s depois do inicio: manda o acerto (o PC manda
 const ALCANCE_PERTO := 26.0     # unidades do jogo (2,6 m) para armas de perto
 const ALCANCE_LONGE := 150.0    # arco, cajado, canhao
 const PROCURA := 220.0          # Atacar sem alvo: pega o monstro vivo mais perto ate 22 m
+# golpe pelo tipo da arma (dados/armas.json = itemBase [7]), igual ao PC (AMo.exe 0x1ddedf): numero da animacao AN<n>
+const GOLPE_BASE := {1: 631, 2: 651, 3: 641, 5: 526, 6: 526, 9: 688, 10: 611, 11: 550, 18: 561}
+const SEM_ARMA := 521
+var _armas := {}
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
 const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
 var _modelos := {}
@@ -458,11 +462,12 @@ func _levou_dano(id: int, dano: int):
 	elif dano > 0:
 		_tocar_uma_vez(n, e, "dano")
 
-func _atacou(id: int):
+func _atacou(id: int, golpe: int):
 	var n: Node3D = marcas.get(id)
 	var e = Jogo.entidades.get(id)
 	if n and e and not n.has_meta("morto"):
-		_tocar_uma_vez(n, e, "ataque")
+		# outro jogador: o mesmo golpe que o PC dele mandou (AN<n>); monstro: "ataque"
+		_tocar_uma_vez(n, e, ("golpe_%d" % golpe) if e["tipo"] == 0 else "ataque")
 
 ## animacao que nao repete (dano, ataque): enquanto toca, o andar/parado nao troca
 func _tocar_uma_vez(n: Node3D, e: Dictionary, quer: String):
@@ -635,16 +640,42 @@ func _combate() -> Vector2:
 	eu.rotation.y = atan2(dif.x, -dif.y)
 	var agora := Time.get_ticks_msec()
 	if agora >= _prox_golpe:
-		_prox_golpe = agora + int(INTERVALO_GOLPE * 1000.0)
+		if agora - _prox_golpe > 1500:
+			_golpe_n = 0                              # parou um tempo: a sequencia recomeca do primeiro golpe
+		var arma := _arma()
+		_prox_golpe = agora + int(arma[1] * 1000.0)
 		var eid: int = e.get("eid", alvo)
 		var k := alvo
-		Jogo.golpe_inicio(eid, ap)
+		# sequencia do PC: base, base+1, base+2, base+3 (so as que o corpo tem)
+		var base: int = arma[0]
+		var mod := eu.get_node("modelo")
+		var apl: AnimationPlayer = mod.find_child("AnimationPlayer", true, false)
+		var golpe := base + _golpe_n
+		if apl == null or not apl.has_animation("golpe_%d" % golpe):
+			_golpe_n = 0
+			golpe = base
 		_golpe_n += 1
-		_tocar_uma_vez(eu, {}, "ataque1" if _golpe_n % 2 == 1 else "ataque2")
-		get_tree().create_timer(ACERTO).timeout.connect(func():
+		Jogo.golpe_inicio(eid, ap, golpe)
+		_tocar_uma_vez(eu, {}, "golpe_%d" % golpe)
+		var acerto := ACERTO
+		if apl and apl.has_animation("golpe_%d" % golpe):
+			acerto = minf(ACERTO, apl.get_animation("golpe_%d" % golpe).length * 0.5)
+		get_tree().create_timer(acerto).timeout.connect(func():
 			if Jogo.no_mundo and Jogo.entidades.has(k):
-				Jogo.golpe_acerto(eid, ap))
+				Jogo.golpe_acerto(eid, ap, golpe))
 	return Vector2.ZERO
+
+## [numero base do golpe, segundos entre golpes] da arma na mao (sem arma: soco)
+func _arma() -> Array:
+	if _armas.is_empty():
+		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/armas.json")) if FileAccess.file_exists("res://dados/armas.json") else null
+		_armas = j if j is Dictionary else {"_": 0}
+	var a = _armas.get(str(Jogo.equip.get(7, 0)))
+	if a == null:
+		return [SEM_ARMA, INTERVALO_GOLPE]
+	var demora: float = float(a[1]) if float(a[1]) > 0 else 55.0
+	# servidor: velocidade = 0,866 * 55 / demora golpes por segundo
+	return [GOLPE_BASE.get(int(a[0]), SEM_ARMA), demora / (0.866 * 55.0)]
 
 func _hp_certo(id: int):
 	var n: Node3D = marcas.get(id)
