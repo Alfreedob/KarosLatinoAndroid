@@ -235,6 +235,9 @@ func _mapa(m: int):
 		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto so Berneo." % m
 	else:
 		aviso.text = ""
+	# espera a fisica registrar as colisoes dos objetos (piso do castelo, pontes) antes de por o boneco no chao
+	await get_tree().physics_frame
+	await get_tree().physics_frame
 	if Jogo.no_mundo:
 		_posicionar()
 	# cena pronta: o servidor responde com a posicao salva e os monstros por perto (igual ao PC)
@@ -246,7 +249,7 @@ func _posicionar():
 		_eu_equip = Jogo.equip.duplicate()
 		_vestir(eu.get_node("modelo"), eu.get_meta("classe_modelo"), Jogo.equip)
 	var p := Jogo.pos
-	var h = terreno.altura(p.x, p.y) if terreno else null
+	var h = terreno.piso(p.x, p.y, p.z) if terreno else null
 	if h != null:
 		p.z = h
 		Jogo.pos = p
@@ -286,7 +289,7 @@ func _sumiu(id: int):
 		marcas.erase(id)
 
 func _chao(p: Vector3) -> Vector3:
-	var h = terreno.altura(p.x, p.y) if terreno else null
+	var h = terreno.piso(p.x, p.y, p.z) if terreno else null
 	return preload("res://mapa_terreno.gd").para_godot(p.x, p.y, h if h != null else p.z)
 
 func _mover_outros(d: float):
@@ -310,7 +313,7 @@ func _mover_outros(d: float):
 			n.position = alvo
 		elif anda:
 			n.position += dif.normalized() * minf(vel * d, dif.length())
-			n.position.y = _chao(Vector3(n.position.x / 0.1, -n.position.z / 0.1, 0)).y
+			n.position.y = _chao(Vector3(n.position.x / 0.1, -n.position.z / 0.1, n.position.y / 0.1)).y
 			n.rotation.y = atan2(dif.x, dif.z)
 		if e["tipo"] == 1:
 			_animar(n, "007_FMV1" if anda else "004_IDL1")
@@ -337,7 +340,18 @@ func _process(d: float):
 		var passo := Jogo.corrida * d
 		var nx := p.x + dir.x * passo
 		var ny := p.y + dir.y * passo
-		var h = terreno.altura(nx, ny)
+		# paredes: se bater, desliza ao longo dela (tira a parte do passo que entra na parede)
+		var nrm = terreno.parede(p, Vector3(nx, ny, p.z))
+		if nrm != null:
+			var n2: Vector2 = (nrm as Vector2).normalized()
+			var mov := Vector2(nx - p.x, ny - p.y)
+			mov -= n2 * minf(mov.dot(n2), 0.0)
+			nx = p.x + mov.x
+			ny = p.y + mov.y
+			if terreno.parede(p, Vector3(nx, ny, p.z)) != null:
+				nx = p.x
+				ny = p.y
+		var h = terreno.piso(nx, ny, p.z)
 		if h != null:
 			p = Vector3(nx, ny, h)
 			Jogo.pos = p
@@ -359,7 +373,14 @@ func _process(d: float):
 
 func _camera():
 	var alvo := eu.position + Vector3(0, 1.5, 0)
-	cam.position = alvo + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	var quer := alvo + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
+	# camera nao atravessa paredes: se tiver casa/muralha entre o boneco e a camera, chega a camera mais perto
+	var esp := get_world_3d().direct_space_state
+	if esp and terreno:
+		var r := esp.intersect_ray(PhysicsRayQueryParameters3D.create(alvo, quer))
+		if not r.is_empty():
+			quer = alvo + (r["position"] - alvo) * 0.9
+	cam.position = quer
 	cam.look_at(alvo)
 
 func _input(e):
