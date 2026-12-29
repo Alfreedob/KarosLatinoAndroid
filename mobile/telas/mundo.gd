@@ -24,6 +24,27 @@ var _eu_equip := {}
 var _npcs := {}
 const BARRA := preload("res://barra_vida.gdshader")
 const SOME_CORPO := 3.0         # segundos que o corpo fica no chao depois de morrer (o servidor tira com 04/03)
+
+# ---------- combate ----------
+# tocar no monstro = alvo (anel vermelho embaixo + painel em cima); botao Atacar = vai ate ele e bate sem parar
+# (05/00 inicio do golpe, 05/01 acerto ~0,45 s depois). Dano, drop e experiencia sao do servidor, igual ao PC.
+var alvo := -1                  # id (marcas/entidades) do monstro mirado
+var _atacando := false
+var _prox_golpe := 0            # ms
+var _golpe_n := 0
+var _anel: MeshInstance3D
+var _painel: Control
+var _painel_nome: Label
+var _painel_barra: ColorRect
+var _minha_hp: ColorRect
+var _minha_mp: ColorRect
+var _btn_ataque
+var _toque := {}                # dedo -> [posicao, tempo] (para saber se foi toque ou arrasto)
+const INTERVALO_GOLPE := 1.15   # s entre golpes (velocidade de ataque base do servidor 0,866/s)
+const ACERTO := 0.45            # s depois do inicio: manda o acerto (o PC manda no meio da animacao)
+const ALCANCE_PERTO := 26.0     # unidades do jogo (2,6 m) para armas de perto
+const ALCANCE_LONGE := 150.0    # arco, cajado, canhao
+const PROCURA := 220.0          # Atacar sem alvo: pega o monstro vivo mais perto ate 22 m
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
 const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
 var _modelos := {}
@@ -132,6 +153,9 @@ func _ready():
 	Jogo.entidade_sumiu.connect(_sumiu)
 	Jogo.entidade_dano.connect(_levou_dano)
 	Jogo.entidade_ataca.connect(_atacou)
+	Jogo.entidade_hp.connect(_hp_certo)
+	Jogo.golpe.connect(_numero)
+	Jogo.meu_hp.connect(_meu_hp)
 	Jogo.erro.connect(func(t): aviso.text = "Conexao: " + t)
 	if Jogo.mapa_id:
 		_mapa(Jogo.mapa_id)
@@ -197,6 +221,62 @@ func _interface():
 	sair.position = Vector2(-150, 12)
 	sair.pressed.connect(_sair)
 	tela.add_child(sair)
+	# botao de ataque (canto direito de baixo)
+	_btn_ataque = preload("res://telas/botao.gd").new()
+	_btn_ataque.nome = "ataque"
+	_btn_ataque.texto = "Atacar"
+	_btn_ataque.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_btn_ataque.size = Vector2(190, 190)
+	_btn_ataque.position = Vector2(-240, -250)
+	_btn_ataque.apertou.connect(_apertou_ataque)
+	tela.add_child(_btn_ataque)
+	# meu HP e MP (embaixo do nome)
+	var fundo := ColorRect.new()
+	fundo.color = Color(0, 0, 0, 0.55)
+	fundo.position = Vector2(16, 82)
+	fundo.size = Vector2(304, 34)
+	tela.add_child(fundo)
+	_minha_hp = ColorRect.new()
+	_minha_hp.color = Color(0.85, 0.15, 0.12)
+	_minha_hp.position = Vector2(18, 84)
+	_minha_hp.size = Vector2(300, 16)
+	tela.add_child(_minha_hp)
+	_minha_mp = ColorRect.new()
+	_minha_mp.color = Color(0.2, 0.45, 0.95)
+	_minha_mp.position = Vector2(18, 102)
+	_minha_mp.size = Vector2(300, 12)
+	tela.add_child(_minha_mp)
+	# painel do alvo (em cima, no meio)
+	_painel = Control.new()
+	_painel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_painel.position = Vector2(-210, 54)
+	_painel.size = Vector2(420, 70)
+	_painel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painel.visible = false
+	tela.add_child(_painel)
+	var pf := ColorRect.new()
+	pf.color = Color(0, 0, 0, 0.55)
+	pf.size = Vector2(420, 70)
+	pf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painel.add_child(pf)
+	_painel_nome = Label.new()
+	_painel_nome.position = Vector2(12, 4)
+	_painel_nome.size = Vector2(396, 30)
+	_painel_nome.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_contorno(_painel_nome, 22)
+	_painel.add_child(_painel_nome)
+	var bf := ColorRect.new()
+	bf.color = Color(0.12, 0.08, 0.07)
+	bf.position = Vector2(12, 40)
+	bf.size = Vector2(396, 20)
+	bf.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painel.add_child(bf)
+	_painel_barra = ColorRect.new()
+	_painel_barra.color = Color(0.86, 0.14, 0.1)
+	_painel_barra.position = Vector2(12, 40)
+	_painel_barra.size = Vector2(396, 20)
+	_painel_barra.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_painel.add_child(_painel_barra)
 
 func _contorno(l: Label, tam: int):
 	l.add_theme_font_size_override("font_size", tam)
@@ -254,6 +334,7 @@ func _posicionar():
 	if Jogo.equip != _eu_equip:              # o servidor mandou o que esta vestido de verdade
 		_eu_equip = Jogo.equip.duplicate()
 		_vestir(eu.get_node("modelo"), eu.get_meta("classe_modelo"), Jogo.equip)
+	_meu_hp()
 	var p := Jogo.pos
 	var h = terreno.piso(p.x, p.y, p.z) if terreno else null
 	if h != null:
@@ -342,6 +423,8 @@ func _monstro(e: Dictionary) -> Node3D:
 		lb.text = nome
 		lb.modulate = Color(0.55, 0.95, 1.0)
 	n.set_meta("monstro", monstro)
+	n.set_meta("altura", altura)
+	n.set_meta("raio", clampf(altura * 0.3, 0.4, 2.5))
 	return n
 
 func _atualizar_barra(n: Node3D, e: Dictionary):
@@ -387,8 +470,11 @@ func _tocar_uma_vez(n: Node3D, e: Dictionary, quer: String):
 	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
 	if ap == null or not ap.has_animation(quer):
 		return
+	ap.get_animation(quer).loop_mode = Animation.LOOP_NONE
 	ap.play(quer, 0.1)
-	e["trava_anim"] = Time.get_ticks_msec() + int(ap.get_animation(quer).length * 1000.0)
+	var ate := Time.get_ticks_msec() + int(ap.get_animation(quer).length * 1000.0)
+	e["trava_anim"] = ate
+	n.set_meta("trava_anim", ate)
 
 ## morreu: animacao de morte (para no ultimo quadro), some a barra e o nome; o corpo fica ate o 04/03
 func _morrer(id: int, ja_caido := false):
@@ -396,6 +482,9 @@ func _morrer(id: int, ja_caido := false):
 	if n == null or n.has_meta("morto"):
 		return
 	n.set_meta("morto", Time.get_ticks_msec())
+	if id == alvo:
+		_painel_barra.size.x = 0
+		get_tree().create_timer(1.2).timeout.connect(func(): if alvo == id: _mirar(-1))
 	for k in ["barra", "nome"]:
 		var x = n.get_node_or_null(k)
 		if x:
@@ -415,12 +504,196 @@ func _sumiu(id: int):
 		return
 	var n: Node3D = marcas[id]
 	marcas.erase(id)
+	if id == alvo:
+		_mirar(-1)
 	if n.has_meta("morto"):                    # deixa o corpo terminar de cair antes de sumir
 		var falta := SOME_CORPO - (Time.get_ticks_msec() - int(n.get_meta("morto"))) / 1000.0
 		if falta > 0.0:
 			get_tree().create_timer(falta).timeout.connect(func(): if is_instance_valid(n): n.queue_free())
 			return
 	n.queue_free()
+
+# ---------- combate ----------
+func _vivo(id: int) -> bool:
+	var e = Jogo.entidades.get(id)
+	var n = marcas.get(id)
+	return e != null and n != null and e["tipo"] == 1 and int(e["hp"]) > 0 and not n.has_meta("morto") \
+		and n.get_meta("monstro", false)
+
+func _mirar(id: int):
+	alvo = id
+	if _anel == null:
+		_anel = MeshInstance3D.new()
+		var t := TorusMesh.new()
+		t.inner_radius = 0.55
+		t.outer_radius = 0.68
+		_anel.mesh = t
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(1, 0.2, 0.1, 0.85)
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_anel.material_override = m
+		_anel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if _anel.get_parent():
+		_anel.get_parent().remove_child(_anel)
+	if id < 0 or not marcas.has(id):
+		alvo = -1
+		_atacando = false
+		_painel.visible = false
+		return
+	var n: Node3D = marcas[id]
+	var e: Dictionary = Jogo.entidades[id]
+	var tam := float(n.get_meta("raio", 0.6)) / 0.6
+	_anel.scale = Vector3(tam, 1, tam)
+	_anel.position.y = 0.05
+	n.add_child(_anel)
+	_painel_nome.text = n.get_node("nome").text if n.has_node("nome") else "Nv %d" % e["nivel"]
+	_painel.visible = true
+	_painel_alvo()
+
+func _painel_alvo():
+	if alvo < 0 or not Jogo.entidades.has(alvo):
+		return
+	var e: Dictionary = Jogo.entidades[alvo]
+	_painel_barra.size.x = 396.0 * clampf(float(e["hp"]) / float(maxi(1, e["hp_max"])), 0.0, 1.0)
+
+func _morto() -> bool:
+	return Jogo.no_mundo and Jogo.hp <= 0 and Jogo.hp_max > 1
+
+func _meu_hp():
+	_minha_hp.size.x = 300.0 * clampf(float(Jogo.hp) / float(maxi(1, Jogo.hp_max)), 0.0, 1.0)
+	_minha_mp.size.x = 300.0 * clampf(float(Jogo.mp) / float(maxi(1, Jogo.mp_max)), 0.0, 1.0)
+	if _morto():
+		_atacando = false
+		var a = eu.get_node_or_null("modelo")
+		var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
+		if ap and ap.current_animation != "morte":
+			ap.get_animation("morte").loop_mode = Animation.LOOP_NONE
+			ap.play("morte", 0.1)
+		aviso.text = "Voce morreu."
+
+## tocou na tela (sem arrastar): o monstro mais perto do dedo, olhando pela camera
+func _tocou(p: Vector2):
+	var melhor := -1
+	var md := 90.0
+	for id in marcas:
+		if not _vivo(id):
+			continue
+		var n: Node3D = marcas[id]
+		var w := n.global_position + Vector3(0, float(n.get_meta("altura", 1.0)) * 0.5, 0)
+		if cam.is_position_behind(w):
+			continue
+		var d := cam.unproject_position(w).distance_to(p)
+		if d < md:
+			md = d
+			melhor = id
+	if melhor >= 0:
+		if melhor == alvo:
+			_apertou_ataque()             # tocar de novo no mesmo monstro = atacar
+		else:
+			_mirar(melhor)
+
+func _apertou_ataque():
+	if _morto():
+		return
+	if not _vivo(alvo):
+		var perto := -1
+		var md := PROCURA
+		for id in marcas:
+			if _vivo(id):
+				var e: Dictionary = Jogo.entidades[id]
+				var d := Vector2(e["pos"].x - Jogo.pos.x, e["pos"].y - Jogo.pos.y).length()
+				if d < md:
+					md = d
+					perto = id
+		if perto < 0:
+			aviso.text = "Nenhum monstro por perto."
+			get_tree().create_timer(2.0).timeout.connect(func(): if aviso.text == "Nenhum monstro por perto.": aviso.text = "")
+			return
+		_mirar(perto)
+	_atacando = true
+
+func _alcance() -> float:
+	var r: float = ALCANCE_LONGE if (Jogo.classe / 100) in [4, 5, 6, 8] else ALCANCE_PERTO
+	var n = marcas.get(alvo)
+	return r + (float(n.get_meta("raio", 0.6)) * 10.0 if n else 0.0)
+
+## enquanto ataca: anda ate o alvo, para, vira para ele e bate no ritmo do servidor.
+## Devolve a direcao (no jogo) para andar, ou Vector2.ZERO se ja esta perto.
+func _combate() -> Vector2:
+	if not _atacando:
+		return Vector2.ZERO
+	if not _vivo(alvo):
+		_atacando = false
+		return Vector2.ZERO
+	var e: Dictionary = Jogo.entidades[alvo]
+	var n: Node3D = marcas[alvo]
+	var ap := Vector3(n.position.x / 0.1, -n.position.z / 0.1, n.position.y / 0.1)   # onde ele aparece na tela
+	var dif := Vector2(ap.x - Jogo.pos.x, ap.y - Jogo.pos.y)
+	if dif.length() > _alcance():
+		return dif.normalized()
+	eu.rotation.y = atan2(dif.x, -dif.y)
+	var agora := Time.get_ticks_msec()
+	if agora >= _prox_golpe:
+		_prox_golpe = agora + int(INTERVALO_GOLPE * 1000.0)
+		var eid: int = e.get("eid", alvo)
+		var k := alvo
+		Jogo.golpe_inicio(eid, ap)
+		_golpe_n += 1
+		_tocar_uma_vez(eu, {}, "ataque1" if _golpe_n % 2 == 1 else "ataque2")
+		get_tree().create_timer(ACERTO).timeout.connect(func():
+			if Jogo.no_mundo and Jogo.entidades.has(k):
+				Jogo.golpe_acerto(eid, ap))
+	return Vector2.ZERO
+
+func _hp_certo(id: int):
+	var n: Node3D = marcas.get(id)
+	var e = Jogo.entidades.get(id)
+	if n == null or e == null:
+		return
+	_atualizar_barra(n, e)
+	if id == alvo:
+		_painel_alvo()
+	if int(e["hp"]) <= 0 and n.get_meta("monstro", false):
+		_morrer(id)
+
+## numero de dano subindo e sumindo em cima de quem levou (amarelo: meu golpe; vermelho: em mim; verde: cura)
+func _numero(id: int, dano: int, tipo: int, meu: bool):
+	var n: Node3D = eu if id < 0 else marcas.get(id)
+	if n == null:
+		return
+	if id == alvo:
+		_painel_alvo()
+	var l := Label3D.new()
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.outline_size = 12
+	l.font_size = 64
+	l.pixel_size = 0.012
+	if tipo == 4 or (dano == 0 and tipo != 1):
+		l.text = "Errou"
+		l.modulate = Color(0.85, 0.85, 0.85)
+	elif dano < 0:
+		l.text = "+%d" % -dano
+		l.modulate = Color(0.4, 1.0, 0.4)
+	else:
+		l.text = str(dano)
+		l.modulate = Color(1.0, 0.3, 0.25) if id < 0 else (Color(1.0, 0.85, 0.2) if meu else Color(1, 1, 1))
+	if tipo == 2:
+		l.text = "Critico! " + l.text
+		l.font_size = 84
+		l.modulate = Color(1.0, 0.55, 0.1)
+	var alto := float(n.get_meta("altura", 1.8))
+	l.position = n.global_position + Vector3(randf_range(-0.3, 0.3), alto + 0.6, 0)
+	add_child(l)
+	var tw := create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(l, "position:y", l.position.y + 1.4, 1.0).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.5)
+	tw.tween_property(l, "outline_modulate:a", 0.0, 0.5).set_delay(0.5)
+	tw.chain().tween_callback(l.queue_free)
+	if id < 0 and dano > 0:
+		_tocar_uma_vez(eu, {}, "dano")
 
 func _chao(p: Vector3) -> Vector3:
 	var h = terreno.piso(p.x, p.y, p.z) if terreno else null
@@ -468,12 +741,23 @@ func _process(d: float):
 	if k.length() > 0.1:
 		v = k.limit_length(1.0)
 	var p := Jogo.pos
+	if _morto():
+		v = Vector2.ZERO                              # morto nao anda
 	if v.length() > 0.2:
-		# direcao relativa a camera: frente da camera = para onde o boneco vai
-		var f := Vector2(-sin(yaw), -cos(yaw))        # frente no Godot (x, z)
-		var r := Vector2(cos(yaw), -sin(yaw))
-		var g := (r * v.x - f * v.y).normalized()     # direcao no Godot (x, z)
-		var dir := Vector2(g.x, -g.y)                 # no jogo: y = -z do Godot
+		_atacando = false                             # mexeu no joystick: para de atacar
+	var auto := _combate() if v.length() <= 0.2 and not _morto() else Vector2.ZERO
+	if v.length() > 0.2 or auto != Vector2.ZERO:
+		var dir: Vector2
+		var g: Vector2
+		if auto != Vector2.ZERO:
+			dir = auto                                # indo ate o alvo
+			g = Vector2(dir.x, -dir.y)
+		else:
+			# direcao relativa a camera: frente da camera = para onde o boneco vai
+			var f := Vector2(-sin(yaw), -cos(yaw))    # frente no Godot (x, z)
+			var r := Vector2(cos(yaw), -sin(yaw))
+			g = (r * v.x - f * v.y).normalized()      # direcao no Godot (x, z)
+			dir = Vector2(g.x, -g.y)                  # no jogo: y = -z do Godot
 		var passo := Jogo.corrida * d
 		var nx := p.x + dir.x * passo
 		var ny := p.y + dir.y * passo
@@ -504,6 +788,11 @@ func _process(d: float):
 		_andando = false
 		Jogo.andar(p, p, 2)
 		_animar(eu, "parado")
+	elif Time.get_ticks_msec() >= int(eu.get_meta("trava_anim", 0)) and not _morto():
+		_animar(eu, "pronto" if _atacando else "parado")
+	if _btn_ataque.aceso != _atacando:
+		_btn_ataque.aceso = _atacando
+		_btn_ataque.queue_redraw()
 	eu.position = terreno.para_godot(p.x, p.y, p.z)
 	hud.text = "%s  Nv %d   |   Berneo  x %d  y %d   |   %d FPS" % [Jogo.nome, Jogo.nivel, int(p.x), int(p.y), Engine.get_frames_per_second()]
 	_camera()
@@ -521,6 +810,17 @@ func _camera():
 	cam.look_at(alvo)
 
 func _input(e):
+	# toque rapido sem arrastar = mirar no monstro
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			_toque[e.index] = [e.position, Time.get_ticks_msec()]
+		elif _toque.has(e.index):
+			var t: Array = _toque[e.index]
+			_toque.erase(e.index)
+			if e.position.distance_to(t[0]) < 24.0 and Time.get_ticks_msec() - int(t[1]) < 400:
+				_tocou(e.position)
+	elif e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT and not e.pressed and not DisplayServer.is_touchscreen_available():
+		_tocou(e.position)
 	# arrastar na metade direita gira a camera
 	if e is InputEventScreenTouch:
 		if e.pressed and _dedo_cam < 0 and e.position.x > get_viewport().get_visible_rect().size.x * 0.45:
