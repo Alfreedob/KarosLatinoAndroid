@@ -1,0 +1,619 @@
+{
+"npc": {
+"1000814": "m_blurpickbeast",
+"1000815": "m_blurpickbeast",
+"1001005": "m_blurpickbeast",
+"1001006": "m_blurpickbeast",
+"1001801": "m_littlespider",
+"1002614": "m_zombie",
+"1004509": "m_claybeak",
+"1004510": "m_claybeak",
+"1004807": "m_hornboar",
+"1004908": "m_rageboar",
+"1004909": "m_rageboar",
+"1005002": "m_owlbear",
+"1005003": "m_owlbear",
+"1005110": "m_swampy",
+"1005211": "m_swampysprinter",
+"1005717": "m_tyrantsneekie",
+"1006703": "m_shepherd",
+"1006704": "m_shepherd",
+"9000001": "m_halffariy",
+"9100011": "n_melissa",
+"9100021": "n_official",
+"9200241": "n_lilith",
+"9300011": "n_dalton",
+"9300021": "n_clothier",
+"9300031": "n_marcus",
+"9300041": "n_sharan_b",
+"9300051": "n_eileen",
+"9300061": "n_bieta",
+"9300071": "n_oliver",
+"9300081": "n_simson",
+"9300091": "n_melissa",
+"9300101": "n_bashmu",
+"9300111": "n_kilias",
+"9300131": "n_lilith",
+"9300141": "n_domingo",
+"9300151": "n_domingo",
+"9300161": "n_domingo",
+"9300181": "n_sullibent_b",
+"9300191": "n_eileen",
+"9300221": "n_steave_b",
+"9300231": "n_marcus",
+"9300241": "n_oliver",
+"9300251": "n_kilias",
+"9300261": "n_official",
+"9300271": "n_alri_t",
+"9300281": "o_post_box_02",
+"9300291": "npc_021_doorguard",
+"9300311": "n_steave_b",
+"9300321": "n_melissa",
+"9300331": "n_steave_b",
+"9320011": "n_marcus",
+"9320021": "n_oliver",
+"9350003": "n_passingagent",
+"9399001": "n_cristina",
+"9399901": "n_moimut",
+"9399902": "n_fiona_b",
+"9399999": "n_bergalgate",
+"9900115": "m_boss_slobreath",
+"9900801": "n_official",
+"9900802": "n_eileen",
+"9901075": "m_boss_volcano",
+"9990103": "m_gargoyle_gold",
+"44444444": "npc_021_doorguard",
+"44444445": "npc_021_doorguard",
+"44444446": "npc_021_doorguard",
+"90000001": "n_twin_lannister",
+"90000002": "n_robb_stark",
+"90000003": "n_doni_stark"
+},
+"modelos": {
+"m_blurpickbeast": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 20.4
+},
+"m_littlespider": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 9.6
+},
+"m_zombie": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 16.6
+},
+"m_claybeak": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 28.9
+},
+"m_hornboar": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 14.7
+},
+"m_rageboar": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 15.2
+},
+"m_owlbear": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 25.8
+},
+"m_swampy": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 8.8
+},
+"m_swampysprinter": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 8.8
+},
+"m_tyrantsneekie": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 23.2
+},
+"m_shepherd": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 11.6
+},
+"m_halffariy": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 7.3
+},
+"n_melissa": {
+"anims": [
+"parado"
+],
+"altura": 19.0
+},
+"n_official": {
+"anims": [
+"parado"
+],
+"altura": 18.0
+},
+"n_lilith": {
+"anims": [
+"parado"
+],
+"altura": 18.4
+},
+"n_dalton": {
+"anims": [
+"parado"
+],
+"altura": 18.4
+},
+"n_clothier": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"n_marcus": {
+"anims": [
+"parado"
+],
+"altura": 18.7
+},
+"n_sharan_b": {
+"anims": [
+"parado"
+],
+"altura": 16.8
+},
+"n_eileen": {
+"anims": [
+"parado"
+],
+"altura": 14.0
+},
+"n_bieta": {
+"anims": [
+"parado"
+],
+"altura": 16.2
+},
+"n_oliver": {
+"anims": [
+"parado"
+],
+"altura": 21.3
+},
+"n_simson": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"n_bashmu": {
+"anims": [
+"parado"
+],
+"altura": 20.1
+},
+"n_kilias": {
+"anims": [
+"parado"
+],
+"altura": 20.8
+},
+"n_domingo": {
+"anims": [
+"parado"
+],
+"altura": 14.5
+},
+"n_sullibent_b": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"n_steave_b": {
+"anims": [
+"parado"
+],
+"altura": 18.0
+},
+"n_alri_t": {
+"anims": [
+"parado"
+],
+"altura": 20.0
+},
+"o_post_box_02": {
+"anims": [
+"parado"
+],
+"altura": 14.3
+},
+"npc_021_doorguard": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano"
+],
+"altura": 20.6
+},
+"n_passingagent": {
+"anims": [
+"parado"
+],
+"altura": 21.4
+},
+"n_cristina": {
+"anims": [
+"parado"
+],
+"altura": 14.0
+},
+"n_moimut": {
+"anims": [
+"parado"
+],
+"altura": 19.0
+},
+"n_fiona_b": {
+"anims": [
+"parado"
+],
+"altura": 15.8
+},
+"n_bergalgate": {
+"anims": [
+"parado"
+],
+"altura": 17.5
+},
+"m_boss_slobreath": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 11.5
+},
+"m_boss_volcano": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 43.5
+},
+"m_gargoyle_gold": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 27.8
+},
+"n_twin_lannister": {
+"anims": [
+"parado"
+],
+"altura": 20.5
+},
+"n_robb_stark": {
+"anims": [
+"parado"
+],
+"altura": 19.6
+},
+"n_doni_stark": {
+"anims": [
+"parado"
+],
+"altura": 19.6
+}
+},
+"escala": {
+"99001": 1.0,
+"1000814": 0.8,
+"1000815": 0.8,
+"1001005": 0.6,
+"1001006": 0.6,
+"1001801": 1.0,
+"1002614": 1.0,
+"1004509": 1.0,
+"1004510": 1.0,
+"1004807": 1.0,
+"1004908": 1.0,
+"1004909": 1.0,
+"1005002": 0.6,
+"1005003": 0.6,
+"1005110": 1.0,
+"1005211": 1.0,
+"1005717": 1.0,
+"1006703": 0.7,
+"1006704": 0.7,
+"9000001": 1.0,
+"9100011": 1.0,
+"9100021": 1.0,
+"9200241": 1.0,
+"9300011": 1.0,
+"9300021": 1.0,
+"9300031": 1.0,
+"9300041": 1.0,
+"9300051": 1.0,
+"9300061": 1.0,
+"9300071": 1.0,
+"9300081": 1.0,
+"9300091": 1.0,
+"9300101": 1.0,
+"9300111": 1.0,
+"9300131": 1.0,
+"9300141": 1.0,
+"9300151": 1.0,
+"9300161": 1.0,
+"9300181": 1.0,
+"9300191": 1.0,
+"9300221": 1.0,
+"9300231": 1.0,
+"9300241": 1.0,
+"9300251": 1.0,
+"9300261": 1.0,
+"9300271": 1.0,
+"9300281": 1.0,
+"9300291": 1.0,
+"9300311": 1.0,
+"9300321": 1.0,
+"9300331": 1.0,
+"9320011": 1.0,
+"9320021": 1.0,
+"9350003": 1.0,
+"9399001": 1.0,
+"9399901": 1.0,
+"9399902": 1.0,
+"9399999": 1.0,
+"9900115": 2.0,
+"9900801": 1.0,
+"9900802": 1.0,
+"9901075": 2.5,
+"9990103": 2.0,
+"44444444": 1.0,
+"44444445": 1.0,
+"44444446": 1.0,
+"90000001": 1.0,
+"90000002": 1.0,
+"90000003": 1.0
+},
+"nomes": {
+"pt": {
+"99001": "Pedra de Retorno",
+"1000814": "Urso furioso",
+"1000815": "Urso furioso",
+"1001005": "Filhote de urso feroz",
+"1001006": "Filhote de urso feroz",
+"1001801": "Aranha pequena",
+"1002614": "Zombies",
+"1004509": "Bico de alumina",
+"1004510": "Bico de alumina",
+"1004807": "Javali-de-sabre",
+"1004908": "Javali louco",
+"1004909": "Javali louco",
+"1005002": "Urso coruja",
+"1005003": "Urso coruja",
+"1005110": "Lagarto do pântano",
+"1005211": "Velocista do pântano",
+"1005717": "Tirano sanguinário",
+"1006703": "Cão da estepe",
+"1006704": "Cão da estepe",
+"9000001": "Fada",
+"9100011": "Melisa",
+"9100021": "Hudson",
+"9200241": "Jasmim",
+"9300011": "Dalton",
+"9300021": "Vendedor de roupas e tecidos",
+"9300031": "Marcus.",
+"9300041": "Sharan",
+"9300051": "Eileen",
+"9300061": "Beata",
+"9300071": "Oliver.",
+"9300081": "Simpson",
+"9300091": "Emily.",
+"9300101": "Eolo",
+"9300111": "Kielias",
+"9300131": "Annet",
+"9300141": "Domingo",
+"9300151": "Panteão",
+"9300161": "Oshirus",
+"9300181": "Salibent",
+"9300191": "Guardião da masmorra",
+"9300221": "Holio",
+"9300231": "Jasão",
+"9300241": "Mike.",
+"9300251": "Aron",
+"9300261": "Oficial",
+"9300271": "Mercador Imperial",
+"9300281": "Caixa de correio",
+"9300291": "Asuka",
+"9300311": "Lucas",
+"9300321": "Chloe.",
+"9300331": "Brandon",
+"9320011": "Sartis",
+"9320021": "Paynstrom",
+"9350003": "Chefe do portal",
+"9399001": "Cristina",
+"9399901": "Guardião da masmorra",
+"9399902": "Guardião da masmorra",
+"9399999": "Gate Bregal",
+"9900115": "Slobret",
+"9900801": "Randolph",
+"9900802": "Ranmaru",
+"9901075": "Frezzard",
+"9990103": "Gárgula dourada",
+"44444444": "Guarda",
+"44444445": "Henderson",
+"44444446": "Henderson",
+"90000001": "Lanister",
+"90000002": "Lob Kramik",
+"90000003": "Donnie Stark"
+},
+"es": {
+"99001": "Piedra de la memoria",
+"1000814": "Oso furioso",
+"1000815": "Oso furioso",
+"1001005": "Cachorro de oso furioso",
+"1001006": "Cachorro de oso furioso",
+"1001801": "Pequeña araña",
+"1002614": "Zombi",
+"1004509": "Pico de Arcilla",
+"1004510": "Pico de Arcilla",
+"1004807": "Jabalí Sable",
+"1004908": "Jabalí Rabioso",
+"1004909": "Jabalí Rabioso",
+"1005002": "Oso búho",
+"1005003": "Oso Búho",
+"1005110": "Lagarto",
+"1005211": "Lagarto veloz",
+"1005717": "Sanguinario tirano",
+"1006703": "Sabueso Campestre",
+"1006704": "Sabueso Campestre",
+"9000001": "Semi Hada",
+"9100011": "Melisa",
+"9100021": "Hudson",
+"9200241": "Jazmín",
+"9300011": "Dalton",
+"9300021": "Clothier",
+"9300031": "Marcus",
+"9300041": "Sharan",
+"9300051": "Eileen",
+"9300061": "Beeta",
+"9300071": "Oliver",
+"9300081": "Simpson",
+"9300091": "Emily",
+"9300101": "Eolo",
+"9300111": "Kilias",
+"9300131": "Anne",
+"9300141": "Domingo",
+"9300151": "Panteón",
+"9300161": "Oshirus",
+"9300181": "Salibent",
+"9300191": "Guardián de la mazmorra",
+"9300221": "Holio",
+"9300231": "Jasón",
+"9300241": "Mike",
+"9300251": "Aron",
+"9300261": "Funcionario",
+"9300271": "Mercader Imperial",
+"9300281": "Buzón",
+"9300291": "Asuka",
+"9300311": "Lucas",
+"9300321": "Chloe",
+"9300331": "Brandon",
+"9320011": "Sartis",
+"9320021": "Painstrom",
+"9350003": "Jefe de la puerta",
+"9399001": "Cristina",
+"9399901": "Guardián de la mazmorra",
+"9399902": "Guardián de la mazmorra",
+"9399999": "Bregall",
+"9900115": "Slobret",
+"9900801": "Randolph",
+"9900802": "Ranmaru",
+"9901075": "Frezzard",
+"9990103": "Gárgola de oro",
+"44444444": "Guardia",
+"44444445": "Henderson",
+"44444446": "Henderson",
+"90000001": "Lanister",
+"90000002": "Kramic",
+"90000003": "Donnie Stark"
+}
+}
+}

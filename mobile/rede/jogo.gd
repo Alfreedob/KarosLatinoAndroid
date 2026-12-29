@@ -12,6 +12,9 @@ signal minha_posicao                         # o servidor me pos num lugar (04/0
 signal entidade_apareceu(id: int)
 signal entidade_moveu(id: int)
 signal entidade_sumiu(id: int)
+signal entidade_dano(id: int, dano: int)       # 05/02: alguem levou dano (hp ja atualizado em entidades[id])
+signal entidade_ataca(id: int)                 # 05/00: um monstro comecou a atacar
+signal meu_hp
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -36,6 +39,8 @@ var pos := Vector3.ZERO              # x, y no chao, z altura (unidades do jogo)
 var angulo := 0.0
 var corrida := 150.0                 # velocidade de corrida (04/02 +38)
 var no_mundo := false
+var hp := 0                          # meu HP/MP (08/00), para a interface que vem depois
+var hp_max := 1
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -125,6 +130,25 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				corrida = v
 	elif cat == 0x04 and sub == 0x01:
 		_mover(d)
+	elif cat == 0x05 and sub == 0x02:
+		_dano(d)
+	elif cat == 0x05 and sub == 0x00:
+		if d.size() >= 5 and d[0] == 1:                # so o monstro: o jogador ataca pelo proprio cliente
+			var k := Pacote.ler_u32be(d, 1) & 0xffff
+			if entidades.has(k):
+				entidade_ataca.emit(k)
+	elif cat == 0x08 and sub == 0x00:
+		# 08/00 HP/MP: +1 eid BE, +9 HP, +13 HP maximo (u32 LE)
+		if d.size() >= 17:
+			var quem := Pacote.ler_u32be(d, 1)
+			if quem == eid:
+				hp = Pacote.ler_u32le(d, 9)
+				hp_max = maxi(1, Pacote.ler_u32le(d, 13))
+				meu_hp.emit()
+			elif entidades.has(quem & 0xffff):
+				var e: Dictionary = entidades[quem & 0xffff]
+				e["hp"] = Pacote.ler_u32le(d, 9)
+				e["hp_max"] = maxi(1, Pacote.ler_u32le(d, 13))
 	elif cat == 0x04 and sub == 0x03:
 		if d.size() >= 5:
 			var id := Pacote.ler_u32be(d, 1) & 0xffff
@@ -173,6 +197,8 @@ func _aparecer(d: PackedByteArray) -> void:
 	var p := _floats(d, 6)
 	if tipo == 0 and id == eid:
 		pos = p
+		hp = Pacote.ler_u32le(d, 22)
+		hp_max = maxi(1, Pacote.ler_u32le(d, 26))
 		if d.size() > 242:
 			classe = Pacote.ler_u16le(d, 240)
 			equip = equipamento(d, 68)
@@ -184,7 +210,8 @@ func _aparecer(d: PackedByteArray) -> void:
 		minha_posicao.emit()
 		return
 	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0, "classe": 0,
-		"corrida": 150.0, "passo": 60.0}
+		"corrida": 150.0, "passo": 60.0, "angulo": d.decode_float(18),
+		"hp": Pacote.ler_u32le(d, 22), "hp_max": maxi(1, Pacote.ler_u32le(d, 26))}   # +22 HP, +26 HP maximo
 	var vc := d.decode_float(38)
 	var vp := d.decode_float(42)
 	if vc > 10.0 and vc < 2000.0:
@@ -215,6 +242,29 @@ func _mover(d: PackedByteArray) -> void:
 	e["destino"] = _floats(d, 18)
 	e["modo"] = d[1]
 	entidade_moveu.emit(k)
+
+## 05/02 resultado de um golpe (mesmo do PC): +0 tipo do atacante, +1 id BE, +10 numero de alvos,
+## a partir de +15 registros de 30 bytes: +0 tipo do alvo, +1 id LE, +5 tipo do golpe, +6 dano i32 LE (negativo = cura)
+func _dano(d: PackedByteArray) -> void:
+	if d.size() < 25:
+		return
+	var n: int = d[10]
+	for j in n:
+		var o := 15 + 30 * j
+		if o + 10 > d.size():
+			break
+		var alvo := Pacote.ler_u32le(d, o + 1)
+		var dano := d.decode_s32(o + 6)
+		if alvo == eid:
+			hp = clampi(hp - dano, 0, hp_max)
+			meu_hp.emit()
+			continue
+		var k := alvo & 0xffff
+		if not entidades.has(k):
+			continue
+		var e: Dictionary = entidades[k]
+		e["hp"] = clampi(int(e["hp"]) - dano, 0, int(e["hp_max"]))
+		entidade_dano.emit(k, dano)
 
 ## 04/00: a cena esta pronta (mesmo do PC: +0 0, +1 eid BE, +5 x y z, +17 angulo, +21 0)
 func cena_pronta() -> void:

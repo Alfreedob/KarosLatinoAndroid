@@ -20,8 +20,10 @@ var _andando := false
 var _dir_env := Vector2.ZERO
 var marcas := {}                # id -> Node3D
 var _eu_equip := {}
-var _aranha: PackedScene   # carregada so na hora (vem do pacote "personagens")
-const ARANHA_NPC := 1001801     # Aranha pequena (nivel 1) de Berneo
+# monstros e NPCs: dados/npcs.json (pacote "npcs") = id do NPC -> modelo, escala (npcInfo +64), nome pt/es
+var _npcs := {}
+const BARRA := preload("res://barra_vida.gdshader")
+const SOME_CORPO := 3.0         # segundos que o corpo fica no chao depois de morrer (o servidor tira com 04/03)
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
 const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
 var _modelos := {}
@@ -128,6 +130,8 @@ func _ready():
 	Jogo.entidade_apareceu.connect(_apareceu)
 	Jogo.entidade_moveu.connect(func(id): pass)
 	Jogo.entidade_sumiu.connect(_sumiu)
+	Jogo.entidade_dano.connect(_levou_dano)
+	Jogo.entidade_ataca.connect(_atacou)
 	Jogo.erro.connect(func(t): aviso.text = "Conexao: " + t)
 	if Jogo.mapa_id:
 		_mapa(Jogo.mapa_id)
@@ -260,35 +264,163 @@ func _posicionar():
 		aviso.text = ""
 
 # ---------- outros jogadores e monstros ----------
+func _dados_npcs() -> Dictionary:
+	if _npcs.is_empty():
+		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/npcs.json")) if FileAccess.file_exists("res://dados/npcs.json") else null
+		_npcs = j if j is Dictionary else {"npc": {}, "modelos": {}, "escala": {}, "nomes": {}}
+	return _npcs
+
+func _nome_npc(npc: int) -> String:
+	var nomes: Dictionary = _dados_npcs().get("nomes", {})
+	var lingua := "es" if OS.get_locale_language() == "es" else "pt"
+	return String(nomes.get(lingua, {}).get(str(npc), nomes.get("pt", {}).get(str(npc), "")))
+
+## barra de vida: um quadrado virado para a camera (shader); "vida" de 0 a 1
+func _barra(altura: float) -> MeshInstance3D:
+	var b := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1.5, 0.2)
+	b.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = BARRA
+	m.set_shader_parameter("vida", 1.0)
+	b.material_override = m
+	b.position.y = altura
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	b.name = "barra"
+	return b
+
+## monstro ou NPC com o modelo do cliente; sem modelo convertido, a capsula de antes
+func _monstro(e: Dictionary) -> Node3D:
+	var dn := _dados_npcs()
+	var npc := str(e["npc"])
+	var arq: String = dn["npc"].get(npc, "")
+	var nome := _nome_npc(e["npc"])
+	var n: Node3D
+	var altura := 1.8
+	var info: Dictionary = dn["modelos"].get(arq, {})
+	var monstro: bool = "morte" in info.get("anims", ["morte"])   # NPC de cidade so tem "parado"
+	var caminho := "res://modelos/npc/%s.glb" % arq
+	if arq != "" and ResourceLoader.exists(caminho):
+		if not _modelos.has(caminho):
+			_modelos[caminho] = load(caminho)
+		n = Node3D.new()
+		var a: Node3D = _modelos[caminho].instantiate()
+		var esc: float = float(dn["escala"].get(npc, 1.0))
+		a.scale = Vector3.ONE * 0.1 * esc
+		a.name = "modelo"
+		n.add_child(a)
+		altura = float(info.get("altura", 18.0)) * 0.1 * esc
+		var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
+		if ap:
+			for an in ["parado", "andar", "correr"]:
+				if ap.has_animation(an):
+					ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
+			ap.play("parado")
+			ap.seek(randf() * 1.5, true)       # cada um num ponto da animacao (nao ficam todos iguais)
+		n.rotation.y = PI - float(e.get("angulo", 0.0))   # angulo do jogo atan2(dx, dy) -> frente do modelo (+Z)
+		var l := Label3D.new()
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.font_size = 44
+		l.outline_size = 10
+		l.pixel_size = 0.009
+		l.no_depth_test = true
+		l.name = "nome"
+		l.position.y = altura + (0.5 if monstro else 0.3)
+		n.add_child(l)
+	else:
+		n = _boneco(Color(0.9, 0.3, 0.25), "")
+		altura = 1.7
+		n.get_node("nome").position.y = altura + 0.5
+	var lb: Label3D = n.get_node("nome")
+	if monstro:
+		lb.text = "%s  Nv %d" % [nome, e["nivel"]] if nome != "" else "Nv %d" % e["nivel"]
+		lb.modulate = Color(1.0, 0.92, 0.85)
+		n.add_child(_barra(altura + 0.22))
+		_atualizar_barra(n, e)
+	else:
+		lb.text = nome
+		lb.modulate = Color(0.55, 0.95, 1.0)
+	n.set_meta("monstro", monstro)
+	return n
+
+func _atualizar_barra(n: Node3D, e: Dictionary):
+	var b = n.get_node_or_null("barra")
+	if b:
+		b.material_override.set_shader_parameter("vida", clampf(float(e["hp"]) / float(maxi(1, e["hp_max"])), 0.0, 1.0))
+
 func _apareceu(id: int):
 	var e: Dictionary = Jogo.entidades[id]
 	if marcas.has(id):
 		marcas[id].queue_free()
 	var n: Node3D
-	if e["tipo"] == 1 and e["npc"] == ARANHA_NPC:
-		if _aranha == null:
-			_aranha = load("res://modelos/aranha.glb")
-		n = Node3D.new()
-		var a: Node3D = _aranha.instantiate()
-		a.scale = Vector3.ONE * 0.6 * 0.1
-		a.name = "modelo"
-		n.add_child(a)
-		var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
-		if ap:
-			ap.play("004_IDL1")
-	elif e["tipo"] == 1:
-		n = _boneco(Color(0.9, 0.3, 0.25), "Nv %d" % e["nivel"])
-		n.scale = Vector3.ONE * 0.7
+	if e["tipo"] == 1:
+		n = _monstro(e)
 	else:
 		n = _personagem(e["classe"], "%s  Nv %d" % [e["nome"], e["nivel"]], Color(0.75, 0.85, 1.0), e.get("equip", {}))
 	add_child(n)
 	marcas[id] = n
 	n.position = _chao(e["pos"])
+	if e["tipo"] == 1 and int(e["hp"]) <= 0 and n.get_meta("monstro", false):
+		_morrer(id, true)
+
+func _levou_dano(id: int, dano: int):
+	var n: Node3D = marcas.get(id)
+	var e = Jogo.entidades.get(id)
+	if n == null or e == null or n.has_meta("morto"):
+		return
+	_atualizar_barra(n, e)
+	if int(e["hp"]) <= 0 and n.get_meta("monstro", false):
+		_morrer(id)
+	elif dano > 0:
+		_tocar_uma_vez(n, e, "dano")
+
+func _atacou(id: int):
+	var n: Node3D = marcas.get(id)
+	var e = Jogo.entidades.get(id)
+	if n and e and not n.has_meta("morto"):
+		_tocar_uma_vez(n, e, "ataque")
+
+## animacao que nao repete (dano, ataque): enquanto toca, o andar/parado nao troca
+func _tocar_uma_vez(n: Node3D, e: Dictionary, quer: String):
+	var a = n.get_node_or_null("modelo")
+	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
+	if ap == null or not ap.has_animation(quer):
+		return
+	ap.play(quer, 0.1)
+	e["trava_anim"] = Time.get_ticks_msec() + int(ap.get_animation(quer).length * 1000.0)
+
+## morreu: animacao de morte (para no ultimo quadro), some a barra e o nome; o corpo fica ate o 04/03
+func _morrer(id: int, ja_caido := false):
+	var n: Node3D = marcas.get(id)
+	if n == null or n.has_meta("morto"):
+		return
+	n.set_meta("morto", Time.get_ticks_msec())
+	for k in ["barra", "nome"]:
+		var x = n.get_node_or_null(k)
+		if x:
+			x.visible = false
+	var a = n.get_node_or_null("modelo")
+	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
+	if ap and ap.has_animation("morte"):
+		ap.get_animation("morte").loop_mode = Animation.LOOP_NONE
+		ap.play("morte", 0.1)
+		if ja_caido:
+			ap.seek(ap.get_animation("morte").length, true)
+	elif a == null:
+		n.rotation.z = PI / 2                  # capsula: deita
 
 func _sumiu(id: int):
-	if marcas.has(id):
-		marcas[id].queue_free()
-		marcas.erase(id)
+	if not marcas.has(id):
+		return
+	var n: Node3D = marcas[id]
+	marcas.erase(id)
+	if n.has_meta("morto"):                    # deixa o corpo terminar de cair antes de sumir
+		var falta := SOME_CORPO - (Time.get_ticks_msec() - int(n.get_meta("morto"))) / 1000.0
+		if falta > 0.0:
+			get_tree().create_timer(falta).timeout.connect(func(): if is_instance_valid(n): n.queue_free())
+			return
+	n.queue_free()
 
 func _chao(p: Vector3) -> Vector3:
 	var h = terreno.piso(p.x, p.y, p.z) if terreno else null
@@ -300,6 +432,8 @@ func _mover_outros(d: float):
 		if e == null:
 			continue
 		var n: Node3D = marcas[id]
+		if n.has_meta("morto"):
+			continue
 		var alvo := _chao(e["destino"])
 		if e.get("novo", false):
 			e["novo"] = false
@@ -318,7 +452,8 @@ func _mover_outros(d: float):
 			n.position.y = _chao(Vector3(n.position.x / 0.1, -n.position.z / 0.1, n.position.y / 0.1)).y
 			n.rotation.y = atan2(dif.x, dif.z)
 		if e["tipo"] == 1:
-			_animar(n, "007_FMV1" if anda else "004_IDL1")
+			if not n.has_meta("morto") and Time.get_ticks_msec() >= int(e.get("trava_anim", 0)):
+				_animar(n, ("andar" if e["modo"] == 0 else "correr") if anda else "parado")
 		else:
 			_animar(n, ("andar" if e["modo"] == 0 else "correr") if anda else "parado")
 
