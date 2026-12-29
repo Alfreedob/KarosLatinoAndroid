@@ -33,7 +33,9 @@ signal recebeu_item(item: int, qtd: int)       # 06/03 codigo 0x5B
 signal artesanato_feito(receita: int, codigo: int)   # 06/16
 signal amigos_mudaram                          # 03/0e, 03/0d
 signal guilda_mudou                            # 0c/00, 0c/01, 0c/05, 0c/07
-signal convite(tipo: String, d: Dictionary)    # "grupo" 03/03, "amigo" 03/0c, "guilda" 0c/04: pedir Sim/Nao
+signal convite(tipo: String, d: Dictionary)
+signal correio_mudou                           # 10/02 lista, 10/01 carta aberta, 10/08 anexos pegos
+signal resposta_npc(tipo: String, codigo: int, valor: int)   # 06/14 troca, 06/18 flores, 08/03 classe    # "grupo" 03/03, "amigo" 03/0c, "guilda" 0c/04: pedir Sim/Nao
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -83,6 +85,9 @@ var armazem_cap := 0
 var fletta := [0, 0, 0]              # 08/01 +51 atual, +55 preciso, +59 pontos
 var conta_pk := 0                    # 08/01 +95
 var moral := 0                       # 08/01 +39 (PK/heroi)
+var ranque := 0                      # etapa dentro da classe (classChange: 0, 1, 2)
+var cartas := []                     # 10/02: [{id, de, tema, data, tipo, lida, dias, anexo}]
+var carta := {}                      # 10/01: {id, tipo, de, tema, texto, data, ouro, itens [[item, qtd]]}
 var amigos := {}                     # 03/0e: eid -> {nome, nivel, classe, online}
 var guilda := {}                     # 0c/00: {id, mestre, nivel, pontos, nome, nome_mestre, aviso, cargos[6]} ({} = sem guilda)
 var guilda_membros := {}             # 0c/01: eid -> {nome, nivel, classe, cargo, mapa (0 = fora do jogo), memo}
@@ -288,6 +293,69 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			if modo == 4:
 				aviso_sistema.emit("%s em linha." % nm)
 		amigos_mudaram.emit()
+	elif cat == 0x10 and sub == 0x02 and d.size() >= 16:
+		# 10/02 lista de cartas: u32 0, paginas, n, 0; cada: id, u16 1, u16 1001, de\0, tema\0, ano, mes, dia, u16 tipo, lida, 0, dias, anexo
+		cartas.clear()
+		var o := 16
+		for i in Pacote.ler_u32be(d, 8):
+			if o + 8 > d.size():
+				break
+			var c := {"id": Pacote.ler_u32be(d, o)}
+			var st := _cstrs(d, o + 8, 2)
+			o += 8 + st[0].to_utf8_buffer().size() + st[1].to_utf8_buffer().size() + 2
+			if o + 22 > d.size():
+				break
+			c["de"] = st[0]
+			c["tema"] = st[1]
+			c["data"] = "%02d/%02d/%04d" % [Pacote.ler_u32be(d, o + 8), Pacote.ler_u32be(d, o + 4), Pacote.ler_u32be(d, o)]
+			c["tipo"] = (d[o + 12] << 8) | d[o + 13]
+			c["lida"] = ((d[o + 14] << 8) | d[o + 15]) != 0
+			c["dias"] = (d[o + 18] << 8) | d[o + 19]
+			c["anexo"] = ((d[o + 20] << 8) | d[o + 21]) != 0
+			o += 22
+			cartas.append(c)
+		correio_mudou.emit()
+	elif cat == 0x10 and sub == 0x01 and d.size() >= 10:
+		# 10/01 carta: id, 1, 1001, u16 tipo, de\0, tema\0, texto\0, ano, mes, dia, 0, 0, u16 n anexos, u32 ouro, 8 x 147 B
+		var st := _cstrs(d, 10, 3)
+		var o := 10
+		for x in st:
+			o += String(x).to_utf8_buffer().size() + 1
+		carta = {"id": Pacote.ler_u32be(d, 0), "tipo": (d[8] << 8) | d[9], "de": st[0], "tema": st[1], "texto": st[2], "ouro": 0, "itens": []}
+		if o + 26 <= d.size():
+			carta["data"] = "%02d/%02d/%04d" % [Pacote.ler_u32be(d, o + 8), Pacote.ler_u32be(d, o + 4), Pacote.ler_u32be(d, o)]
+			carta["ouro"] = Pacote.ler_u32be(d, o + 22)
+			var r := o + 26
+			for i in 8:
+				if r + 147 > d.size():
+					break
+				var it := Pacote.ler_u32le(d, r + 2)
+				if it != 0:
+					carta["itens"].append([it, Pacote.ler_u32le(d, r + 16)])
+				r += 147
+		for c in cartas:
+			if c["id"] == carta["id"]:
+				c["lida"] = true
+		correio_mudou.emit()
+	elif cat == 0x10 and sub == 0x08 and d.size() >= 4:
+		var mid := Pacote.ler_u32be(d, 0)
+		if carta.get("id", -1) == mid:
+			carta["itens"] = []
+			carta["ouro"] = 0
+		correio_lista()
+	elif cat == 0x06 and sub == 0x14 and d.size() >= 19:
+		# 06/14 troca aleatoria / fragmentos: +13 codigo (0x69 ok, 0x0b mochila, 0x6b falta, 0x6c falhou), +15 premio
+		resposta_npc.emit("troca", (d[13] << 8) | d[14], Pacote.ler_u32be(d, 15))
+	elif cat == 0x06 and sub == 0x18 and d.size() >= 14:
+		# 06/18 encanto das flores: eid, grau, tipo, codigo (0x79 ok, 0x7a falhou sem perder, 0x7b perdeu, 0x7c erro)
+		resposta_npc.emit("flores", (d[12] << 8) | d[13], Pacote.ler_u32be(d, 4))
+	elif cat == 0x08 and sub == 0x03 and d.size() >= 14:
+		# 08/03 classe: eid, classe BE, ranque BE, codigo (0x11a ok, 0x11b erro, 0x11c ouro, 0x11d nivel, 0x11e item)
+		var cod := (d[12] << 8) | d[13]
+		if cod == 0x11a and Pacote.ler_u32be(d, 0) == eid:
+			classe = Pacote.ler_u32be(d, 4)
+			ranque = Pacote.ler_u32be(d, 8)
+		resposta_npc.emit("classe", cod, classe)
 	elif cat == 0x0c and sub == 0x00 and d.size() >= 180:
 		# 0c/00 guilda: 180 B LE (+0 id, +4 mestre, +20 nivel, +24 pontos), depois nome, mestre, 3 vazios, aviso, 6 cargos
 		var st := _cstrs(d, 180, 12)
@@ -701,6 +769,10 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	eid = e
 	nome = nm
 	nivel = nv
+	ranque = 0
+	for p in personagens:
+		if int(p.get("eid", 0)) == e:
+			ranque = int(p.get("ranque", 0))
 	classe = cls
 	equip = eq
 	mapa_id = 0
@@ -1261,6 +1333,67 @@ func guilda_criar(nm: String) -> void:
 		d.append_array(b)
 	d.append_array(PackedByteArray([0, 0, 0, 0]))
 	conexao.enviar(0x0c, 0x03, d)
+
+## ---------------------------------------------------------------- funcoes dos NPCs
+## correio (na Caixa de correio): 10/02 lista, 10/01 ler, 10/05 pegar os anexos
+func correio_lista() -> void:
+	conexao.enviar(0x10, 0x02, PackedByteArray([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]))
+
+func correio_ler(c: Dictionary) -> void:
+	var d := Pacote.u32be(int(c["id"]))
+	d.append_array(Pacote.u16be(1))
+	d.append_array(Pacote.u16be(1001))
+	d.append_array(Pacote.u16be(int(c.get("tipo", 6))))
+	conexao.enviar(0x10, 0x01, d)
+
+func correio_pegar(c: Dictionary) -> void:
+	var d := Pacote.u32be(int(c["id"]))
+	d.append_array(Pacote.u16be(1))
+	d.append_array(Pacote.u16be(1001))
+	d.append_array(PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0]))
+	d.append_array(Pacote.u16be(int(c.get("tipo", 6))))
+	conexao.enviar(0x10, 0x05, d)
+
+## 04/07 teleporte do NPC: u32 1, destino, eid do NPC, u16 0x123
+func teleporte(npc_eid: int, destino: int) -> void:
+	var d := Pacote.u32be(1)
+	d.append_array(Pacote.u32be(destino))
+	d.append_array(Pacote.u32be(npc_eid))
+	d.append_array(Pacote.u16be(0x123))
+	conexao.enviar(0x04, 0x07, d)
+
+## 06/14 troca aleatoria (tipo 9) / fragmentos de flor (tipo 10, variante): eid, NPC, u8 tipo, u32 variante, u16
+func trocar(npc_eid: int, tipo: int, variante := 0) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(npc_eid))
+	d.append(tipo)
+	d.append_array(Pacote.u32be(variante))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x14, d)
+
+## 06/18 O encanto das flores: eid, grau, tipo
+func flores(grau: int, tipo: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(grau))
+	d.append_array(Pacote.u32be(tipo))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x18, d)
+
+## 08/03 desenvolver classe: eid, classe pedida, ranque pedido, u16 0x11a
+func mudar_classe(nova: int, rq: int) -> void:
+	var d := _eid()
+	d.append_array(Pacote.u32be(nova))
+	d.append_array(Pacote.u32be(rq))
+	d.append_array(Pacote.u16be(0x11a))
+	conexao.enviar(0x08, 0x03, d)
+
+## itens do inventario com este numero e reforco (grau) >= g (0 = qualquer)
+func contar_grau(item: int, g: int) -> int:
+	var n := 0
+	for v in inventario.values():
+		if int(v["item"]) == item and (g == 0 or Itens.reforco(v.get("rec", PackedByteArray())) == g):
+			n += maxi(1, int(v["qtd"])) if g == 0 else 1
+	return n
 
 ## lista local de bloqueados (como no PC, no maximo 30)
 func bloquear(nm: String) -> String:

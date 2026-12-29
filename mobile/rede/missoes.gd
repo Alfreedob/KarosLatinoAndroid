@@ -84,3 +84,11 @@ static func artesanato() -> Dictionary:
 		var j = _json("res://dados/artesanato.json")
 		_art = j if j is Dictionary else {"r": {}, "npc": {}}
 	return _art
+
+## janelas dos NPCs (dados/npc_extras.json): tp, classe, flores, peixe, troca
+static var _ext := {}
+static func extras() -> Dictionary:
+	if _ext.is_empty():
+		var j = _json("res://dados/npc_extras.json")
+		_ext = j if j is Dictionary else {"tp": {}, "classe": [], "flores": [], "peixe": {}, "troca": {}}
+	return _ext

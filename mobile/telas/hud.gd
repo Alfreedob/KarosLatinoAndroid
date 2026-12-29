@@ -481,6 +481,16 @@ func abrir(nome: String, dados := {}):
 			j = JanelaBloqueados.new()
 		"texto":
 			j = JanelaTexto.new()
+		"correio":
+			j = JanelaCorreio.new()
+		"teleporte":
+			j = JanelaTeleporte.new()
+		"troca":
+			j = JanelaTroca.new()
+		"flores":
+			j = JanelaFlores.new()
+		"classe":
+			j = JanelaClasse.new()
 		"pessoa":
 			j = JanelaPessoa.new()
 		"item":
@@ -2401,11 +2411,36 @@ class JanelaNpc extends Janela:
 		_limpar()
 		var a: int = int(fn[0])
 		var b: int = int(fn[1])
+		var tp_feito := false
 		for m in MENU:
-			if not _tem(m[0], a, b):
+			if not _tem(m[0], a, b) and not (m[0] == 13 and hud.Missoes.extras()["tp"].has(str(npc))):
 				continue
 			for t in m[1]:
 				match t:
+					"Teleporte":
+						if hud.Missoes.extras()["tp"].has(str(npc)) and not tp_feito:
+							tp_feito = true
+							_botao(t, func():
+								hud.fechar(nome)
+								hud.abrir("teleporte", {"eid": eid, "npc": npc}))
+					"Troca aleatoria", "Carloto":
+						var tt: String = t
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("troca", {"eid": eid, "npc": npc, "tipo": 9, "titulo": tt}))
+					"Coletando fragmentos de flor":
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("troca", {"eid": eid, "npc": npc, "tipo": 10, "titulo": "Coletando fragmentos de flor"}))
+					"O encanto das flores":
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("flores", {"eid": eid, "npc": npc}))
+					"Desenvolver uma classe", "Introducao":
+						var intro: bool = t == "Introducao"
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("classe", {"eid": eid, "npc": npc, "intro": intro}))
 					"Tarefa":
 						if not _missoes_aqui().is_empty():
 							_botao(t, _tarefas)
@@ -2451,7 +2486,8 @@ class JanelaNpc extends Janela:
 						_botao("Abrir (correio)", func():
 							hud.Jogo.cartas_novas = 0
 							hud._alertas()
-							hud.mundo.aviso_rapido("Correio: a caixa de cartas vem no proximo passo."))
+							hud.fechar(nome)
+							hud.abrir("correio", {"eid": eid}))
 					_:
 						var tt: String = t
 						_botao(tt, func(): hud.mundo.aviso_rapido(tt + ": a janela vem no proximo passo."))
@@ -3142,3 +3178,320 @@ class JanelaBloqueados extends Janela:
 				sel = nn
 				atualizar(), Color(0.6, 1, 0.6) if nn == sel else Color(1, 0.95, 0.85))
 		vazio.text = "" if hud.Jogo.bloqueados.size() else "Nenhum nome bloqueado."
+
+
+# ================================================================ janelas dos NPCs
+## Caixa de correio (PC CGuiPostBox GUI 14050 / carta recebida 14065): lista de cartas (De, Tema, Data), ler,
+## anexos (itens e ouro) com "Pegar". No PC as cartas so se leem na Caixa de correio.
+class JanelaCorreio extends Janela:
+	var tab: Tabela
+	var ler: RichTextLabel
+	var pegar: Button
+	var vazio: Label
+	func _init():
+		titulo = "Caixa de correio"
+		tam = Vector2(760, 470)
+	func montar():
+		tab = Tabela.new()
+		tab.colunas = [["De", 110], ["Tema", 170], ["Data", 90]]
+		tab.cabecalho(corpo, Vector2(6, 0))
+		tab.position = Vector2(0, 28)
+		tab.size = Vector2(380, corpo.size.y - 28)
+		corpo.add_child(tab)
+		vazio = Label.new()
+		vazio.position = Vector2(10, 40)
+		vazio.add_theme_font_size_override("font_size", 15)
+		vazio.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		corpo.add_child(vazio)
+		var f := ColorRect.new()
+		f.color = Color(0, 0, 0, 0.35)
+		f.position = Vector2(390, 0)
+		f.size = Vector2(corpo.size.x - 390, corpo.size.y - 50)
+		corpo.add_child(f)
+		ler = RichTextLabel.new()
+		ler.bbcode_enabled = true
+		ler.position = Vector2(398, 6)
+		ler.size = Vector2(corpo.size.x - 406, corpo.size.y - 62)
+		ler.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(ler)
+		pegar = botao("Pegar anexos", 170)
+		pegar.position = Vector2(390, corpo.size.y - 42)
+		pegar.pressed.connect(func():
+			if not hud.Jogo.carta.is_empty():
+				hud.Jogo.correio_pegar(hud.Jogo.carta))
+		corpo.add_child(pegar)
+		hud.Jogo.correio_mudou.connect(atualizar)
+		hud.Jogo.carta = {}
+		hud.Jogo.correio_lista()
+		atualizar()
+	func atualizar():
+		if tab == null:
+			return
+		var J = hud.Jogo
+		tab.limpar()
+		for c in J.cartas:
+			var cc: Dictionary = c
+			var cor := Color(0.65, 0.65, 0.65) if c["lida"] else Color(1, 0.95, 0.85)
+			tab.fila([("[+] " if c["anexo"] else "") + String(c["de"]), c["tema"], c["data"]], func(): J.correio_ler(cc),
+				Color(0.6, 1, 0.6) if J.carta.get("id", -1) == c["id"] else cor)
+		vazio.text = "" if J.cartas.size() else "Não há cartas."
+		var k: Dictionary = J.carta
+		if k.is_empty():
+			ler.text = "[color=#bbbbbb]Toque numa carta para ler.[/color]"
+			pegar.visible = false
+			return
+		var t := "[color=#ffd890]De:[/color] %s\n[color=#ffd890]Tema:[/color] %s\n[color=#ffd890]Data:[/color] %s\n\n%s" % [k["de"], k["tema"], k.get("data", ""), k["texto"]]
+		var anexo := false
+		if int(k.get("ouro", 0)) > 0:
+			t += "\n\n[color=#ffff80]Ouro: %s[/color]" % JanelaInventario._milhar(int(k["ouro"]))
+			anexo = true
+		if not k["itens"].is_empty():
+			t += "\n\n[color=#ffd890]Itens:[/color]"
+			for it in k["itens"]:
+				t += "\n  %s x%d" % [hud.Itens.info(int(it[0]))["nome"], int(it[1])]
+			anexo = true
+		ler.text = t
+		pegar.visible = anexo
+
+## Teleporte do NPC (lista do PC: mapWarp.lod: destinos e precos deste NPC). Pacote 04/07.
+class JanelaTeleporte extends Janela:
+	func _init():
+		titulo = "Teleporte"
+		tam = Vector2(520, 440)
+	func montar():
+		var npc := int(dados.get("npc", 0))
+		titulo = "Teleporte - " + hud.nome_npc(npc)
+		var tab := Tabela.new()
+		tab.colunas = [["Destino", 330], ["Preço", 120]]
+		tab.cabecalho(corpo, Vector2(6, 0))
+		tab.position = Vector2(0, 28)
+		tab.size = Vector2(corpo.size.x, corpo.size.y - 28)
+		corpo.add_child(tab)
+		var ouro: int = hud.Jogo.ouro()
+		for d in hud.Missoes.extras()["tp"].get(str(npc), []):
+			var dest: int = int(d[0])
+			var preco: int = int(d[1])
+			var nm: String = d[2]
+			tab.fila([nm, JanelaInventario._milhar(preco) if preco > 0 else "Grátis"], func():
+				if preco > hud.Jogo.ouro():
+					hud.mundo.aviso_rapido("Ouro insuficiente.")
+					return
+				hud.confirmar("Ir para %s?%s" % [nm, (" (%s de ouro)" % JanelaInventario._milhar(preco)) if preco > 0 else ""], func():
+					hud.fechar(nome)
+					hud.Jogo.teleporte(int(dados.get("eid", 0)), dest)),
+				Color(1, 0.95, 0.85) if preco <= ouro else Color(1, 0.5, 0.45))
+
+## Troca aleatoria / Carloto (tipo 9: 10 conchas por um objeto de valor aleatorio, GUI 32005) e
+## Coletando fragmentos de flor (tipo 10, GUI 32004: duas trocas de fragmentos de fletta). Pacote 06/14.
+class JanelaTroca extends Janela:
+	var info: RichTextLabel
+	var tipo := 9
+	var bts: HBoxContainer
+	func _init():
+		titulo = "Troca aleatória"
+		tam = Vector2(520, 400)
+	func montar():
+		tipo = int(dados.get("tipo", 9))
+		titulo = String(dados.get("titulo", titulo))
+		info = RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.size = Vector2(corpo.size.x, corpo.size.y - 52)
+		info.add_theme_font_size_override("normal_font_size", 15)
+		corpo.add_child(info)
+		bts = HBoxContainer.new()
+		bts.position = Vector2(0, corpo.size.y - 44)
+		bts.add_theme_constant_override("separation", 8)
+		corpo.add_child(bts)
+		var E: Dictionary = hud.Missoes.extras()
+		if tipo == 9:
+			var b := botao("Trocar", 140)
+			b.pressed.connect(func(): hud.Jogo.trocar(int(dados.get("eid", 0)), 9, 0))
+			bts.add_child(b)
+		else:
+			for k in E["peixe"].keys():
+				var kk := int(k)
+				var b := botao("Troca %s" % ["A", "B", "C", "D"][clampi(kk - 1, 0, 3)], 140)
+				b.pressed.connect(func(): hud.Jogo.trocar(int(dados.get("eid", 0)), 10, kk))
+				bts.add_child(b)
+		var f := botao("Fechar", 110)
+		f.pressed.connect(func(): hud.fechar(nome))
+		bts.add_child(f)
+		hud.Jogo.inventario_mudou.connect(atualizar)
+		hud.Jogo.resposta_npc.connect(_resposta)
+		atualizar()
+	func _tem(lista: Array) -> String:
+		var t := ""
+		for g in lista:
+			var n: int = hud.Jogo.contar_item(int(g[0]))
+			t += "\n  [color=%s]%s  %d / %d[/color]" % ["#90ff90" if n >= int(g[1]) else "#ff7060", hud.Itens.info(int(g[0]))["nome"], n, int(g[1])]
+		return t
+	func atualizar():
+		if info == null:
+			return
+		var E: Dictionary = hud.Missoes.extras()
+		if tipo == 9:
+			var t := "Com o uso de conchas, é possível adquirir um objeto com valor aleatório.\n\n[color=#ffd890]Necessário:[/color]" + _tem(E["troca"].get("give", []))
+			t += "\n\n[color=#ffd890]Chances:[/color]"
+			for x in E["troca"].get("tiers", []):
+				t += "\n  %s  %d%%" % [x[0], int(x[1])]
+			info.text = t
+		else:
+			var t := "Troque fragmentos de flor por outros objetos."
+			for k in E["peixe"].keys():
+				var v: Array = E["peixe"][k]
+				t += "\n\n[color=#ffd890]Troca %s - necessário:[/color]" % ["A", "B", "C", "D"][clampi(int(k) - 1, 0, 3)] + _tem(v[0])
+				for o in v[1]:
+					if int(o[1]) != 0:
+						t += "\n  %d%%: %s x%d" % [int(o[0]), hud.Itens.info(int(o[1]))["nome"], int(o[2])]
+					elif int(o[0]) > 0:
+						t += "\n  %d%%: falha" % int(o[0])
+			info.text = t
+	func _resposta(tp: String, cod: int, valor: int):
+		if tp != "troca":
+			return
+		match cod:
+			0x69:
+				hud.mundo.aviso_rapido("Sucesso. Você adquiriu: %s" % hud.Itens.info(valor)["nome"])
+			0x0b:
+				hud.mundo.aviso_rapido("Não há espaço na mochila.")
+			0x6b:
+				hud.mundo.aviso_rapido("Não há artigos suficientes.")
+			0x6c:
+				hud.mundo.aviso_rapido("Falhou.")
+
+## O encanto das flores (Oliver; PC "Objetos da flor mágica"): armas e armaduras de fletta por grau.
+## Cada receita: itens de grau anterior + materiais + ouro, chance de sucesso. Pacote 06/18.
+class JanelaFlores extends Janela:
+	var lista: ListaRolavel
+	var info: RichTextLabel
+	var sel := -1
+	var btn: Button
+	func _init():
+		titulo = "O encanto das flores"
+		tam = Vector2(720, 450)
+	func montar():
+		lista = ListaRolavel.new()
+		lista.size = Vector2(260, corpo.size.y)
+		corpo.add_child(lista)
+		var f := ColorRect.new()
+		f.color = Color(0, 0, 0, 0.35)
+		f.position = Vector2(270, 0)
+		f.size = Vector2(corpo.size.x - 270, corpo.size.y - 50)
+		corpo.add_child(f)
+		info = RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.position = Vector2(278, 6)
+		info.size = Vector2(corpo.size.x - 286, corpo.size.y - 62)
+		info.add_theme_font_size_override("normal_font_size", 14)
+		corpo.add_child(info)
+		btn = botao("Encantar", 130)
+		btn.position = Vector2(270, corpo.size.y - 42)
+		btn.pressed.connect(func():
+			if sel < 0:
+				return
+			var r: Array = hud.Missoes.extras()["flores"][sel]
+			hud.confirmar("Encantar %s grau %d por %s de ouro?" % [hud.Itens.info(int(r[2]))["nome"], int(r[0]), JanelaInventario._milhar(int(r[3]))],
+				func(): hud.Jogo.flores(int(r[0]), int(r[1]))))
+		corpo.add_child(btn)
+		hud.Jogo.inventario_mudou.connect(atualizar)
+		hud.Jogo.resposta_npc.connect(_resposta)
+		atualizar()
+	func atualizar():
+		if lista == null:
+			return
+		lista.limpar()
+		var F: Array = hud.Missoes.extras()["flores"]
+		for i in F.size():
+			var r: Array = F[i]
+			var ii := i
+			lista.linha("%s  (grau %d)" % [hud.Itens.info(int(r[2]))["nome"], int(r[0])], func():
+				sel = ii
+				atualizar(), Color(0.6, 1, 0.6) if i == sel else Color(1, 0.95, 0.85), 14)
+		if sel < 0:
+			info.text = "[color=#bbbbbb]Escolha uma lista.[/color]"
+			btn.disabled = true
+			return
+		btn.disabled = false
+		var r: Array = F[sel]
+		var J = hud.Jogo
+		var t := "[color=#ffe8a0][b]%s[/b][/color]  grau %d\nCusto: [color=%s]%s de ouro[/color]\nSucesso: %s%%   Falha sem perder: %s%%   Perder os itens: %s%%\n\n[color=#ffd890]Necessário:[/color]" % [
+			hud.Itens.info(int(r[2]))["nome"], int(r[0]), "#ffff80" if J.ouro() >= int(r[3]) else "#ff5050", JanelaInventario._milhar(int(r[3])),
+			str(r[4]), str(r[5]), str(snappedf(100.0 - float(r[4]) - float(r[5]), 0.1))]
+		for nd in r[6]:
+			var n: int = J.contar_grau(int(nd[0]), int(nd[1])) if int(nd[1]) > 0 else J.contar_item(int(nd[0]))
+			t += "\n  [color=%s]%s%s  %d / %d[/color]" % ["#90ff90" if n >= int(nd[2]) else "#ff7060", hud.Itens.info(int(nd[0]))["nome"],
+				(" (grau %d)" % int(nd[1])) if int(nd[1]) > 0 else "", n, int(nd[2])]
+		info.text = t
+	func _resposta(tp: String, cod: int, _v: int):
+		if tp != "flores":
+			return
+		hud.mundo.aviso_rapido({0x79: "O encantamento foi bem sucedido.", 0x7a: "O encanto terminou em fracasso (os itens ficaram).",
+			0x7b: "O encanto terminou em fracasso e os itens se perderam.", 0x7c: "Não foi possível encantar."}.get(cod, "Código %d" % cod))
+
+## Desenvolver uma classe (Kielias; regras do PC classChange.lod: nova classe ou etapa, nivel, ouro). Pacote 08/03.
+class JanelaClasse extends Janela:
+	var info: RichTextLabel
+	var bts: VBoxContainer
+	func _init():
+		titulo = "Desenvolver uma classe"
+		tam = Vector2(560, 450)
+	func montar():
+		info = RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.size = Vector2(corpo.size.x, 150)
+		info.add_theme_font_size_override("normal_font_size", 15)
+		corpo.add_child(info)
+		bts = VBoxContainer.new()
+		bts.position = Vector2(40, 156)
+		bts.add_theme_constant_override("separation", 6)
+		corpo.add_child(bts)
+		hud.Jogo.resposta_npc.connect(_resposta)
+		atualizar()
+	func _opcoes() -> Array:
+		var J = hud.Jogo
+		var out := []
+		for r in hud.Missoes.extras()["classe"]:
+			if int(r[2]) != J.classe:
+				continue
+			if int(r[0]) != J.classe and int(r[1]) == 0:
+				out.append(r)
+			elif int(r[0]) == J.classe and int(r[1]) == J.ranque + 1:
+				out.append(r)
+		return out
+	func atualizar():
+		if info == null:
+			return
+		for c in bts.get_children():
+			c.queue_free()
+		var J = hud.Jogo
+		var op := _opcoes()
+		var t := "[color=#ffd890]Classe atual:[/color] %s   [color=#ffd890]Etapa:[/color] %d   [color=#ffd890]Nível:[/color] %d\n" % [J.nome_classe(J.classe), J.ranque, J.nivel]
+		if op.is_empty():
+			t += "\nNão há desenvolvimento de classe disponível agora."
+		else:
+			t += "\nEscolha o desenvolvimento:"
+		info.text = t
+		for r in op:
+			var rr: Array = r
+			var nova: int = int(r[0])
+			var rq: int = 0 if nova != J.classe else int(r[1])
+			var nome_op: String = (J.nome_classe(nova) if nova != J.classe else "%s - etapa %d" % [J.nome_classe(nova), int(r[1])])
+			var ok: bool = J.nivel >= int(r[3]) and J.ouro() >= int(r[4])
+			var b := botao("%s  (nível %d, %s de ouro)" % [nome_op, int(r[3]), JanelaInventario._milhar(int(r[4]))], 440)
+			b.custom_minimum_size = Vector2(440, 38)
+			b.add_theme_color_override("font_color", Color(1, 0.95, 0.85) if ok else Color(1, 0.5, 0.45))
+			b.pressed.connect(func():
+				if J.nivel < int(rr[3]):
+					hud.mundo.aviso_rapido("Nível insuficiente (precisa do nível %d)." % int(rr[3]))
+					return
+				if J.ouro() < int(rr[4]):
+					hud.mundo.aviso_rapido("Ouro insuficiente.")
+					return
+				hud.confirmar("Desenvolver para %s? (%s de ouro)" % [nome_op, JanelaInventario._milhar(int(rr[4]))], func(): J.mudar_classe(nova, rq)))
+			bts.add_child(b)
+	func _resposta(tp: String, cod: int, _v: int):
+		if tp != "classe":
+			return
+		hud.mundo.aviso_rapido({0x11a: "Você agora é %s." % hud.Jogo.nome_classe(hud.Jogo.classe), 0x11b: "Erro de classe.",
+			0x11c: "Ouro insuficiente.", 0x11d: "Nível insuficiente.", 0x11e: "Falta o item necessário."}.get(cod, "Código %d" % cod))
+		atualizar()
