@@ -1,4 +1,6 @@
 extends Node3D
+const _JOGO := preload("res://rede/jogo.gd")
+@onready var Jogo: _JOGO = get_node("/root/Jogo")   # criado pelo lancador (telas/atualizar.gd)
 ## Etapa 2: o personagem no mapa de verdade. Joystick anda, arrastar na direita gira a camera.
 ## O movimento vai ao servidor no mesmo formato do PC (04/01): quem estiver no PC ve o personagem andando.
 const ENVIO := 0.4              # a cada quanto tempo manda a posicao enquanto anda (o PC manda ~0.3-0.5 s)

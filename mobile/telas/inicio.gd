@@ -1,4 +1,6 @@
 extends Control
+const _JOGO := preload("res://rede/jogo.gd")
+@onready var Jogo: _JOGO = get_node("/root/Jogo")   # criado pelo lancador (telas/atualizar.gd)
 ## Etapa 1: telas de entrada do Karos Mobile (login -> canal -> personagens), pensadas para toque.
 
 var p_login: Control

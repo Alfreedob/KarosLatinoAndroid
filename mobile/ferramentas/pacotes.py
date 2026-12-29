@@ -8,11 +8,17 @@ import sys, os, json, hashlib, re
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
+# 'codigo': todo o jogo menos o lancador (telas/atualizar.gd + fundo), para o app se atualizar sem APK novo.
+# O lancador so cria o Jogo e abre telas/inicio.tscn - isso nao pode mudar sem aumentar apk_minimo.
 PACOTES = {
+    'codigo': {'pastas': ['rede'], 'arquivos': [
+        'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd',
+        'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader',
+        'dados/classes.json'], 'titulo': 'Codigo do jogo'},
     'berneo': {'pastas': ['mapa/berneo'], 'arquivos': [], 'titulo': 'Mapa de Berneo'},
     'personagens': {'pastas': ['modelos'], 'arquivos': ['dados/roupas.json'], 'titulo': 'Personagens, roupas e monstros'},
 }
-RECURSO = ('.png', '.glb', '.tscn', '.tres', '.gdshader', '.jpg', '.ogg', '.wav')
+RECURSO = ('.png', '.glb', '.tscn', '.tres', '.gdshader', '.jpg', '.ogg', '.wav', '.gd')
 VERSAO_APK = None
 
 def arquivos(p):
@@ -85,6 +91,13 @@ def manifesto(pasta, numero):
         pac.append({'nome': nome, 'titulo': info['titulo'], 'arquivo': nome + '.pck', 'tamanho': len(d),
                     'sha256': hashlib.sha256(d).hexdigest(), 'obrigatorio': True})
     m = {'versao': int(numero), 'apk_minimo': minimo, 'pacotes': pac}
+    apk = os.path.join(pasta, 'KarosMobile.apk')
+    if os.path.exists(apk):
+        d = open(apk, 'rb').read()
+        cfg = open(os.path.join(RAIZ, 'export_presets.cfg'), encoding='utf-8').read()
+        m['apk'] = {'arquivo': 'KarosMobile.apk', 'tamanho': len(d), 'sha256': hashlib.sha256(d).hexdigest(),
+                    'code': int(re.search(r'version/code=(\d+)', cfg).group(1)),
+                    'nome': re.search(r'version/name="([^"]*)"', cfg).group(1)}
     json.dump(m, open(os.path.join(pasta, 'manifest.json'), 'w'), indent=1)
     print(json.dumps(m, indent=1))
 

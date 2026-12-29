@@ -17,12 +17,8 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 config/name="Karos Latino"
 run/main_scene="res://telas/atualizar.tscn"
 config/icon="res://icone.png"
-config/version="0.11"
+config/version="0.14"
 config/features=PackedStringArray("4.7", "Mobile")
-
-[autoload]
-
-Jogo="*res://rede/jogo.gd"
 
 [display]
 

@@ -65,21 +65,59 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOT
 
+      # Chave fixa do Karos Latino (mesma do app antigo, Secrets KAROS_KEYSTORE_*): sem ela o Android recusa
+      # instalar um APK novo por cima do antigo. O Godot usa uma senha so -> copia para PKCS12 com a senha da loja.
+      - name: Chave de assinatura do APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KAROS_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.KAROS_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.KAROS_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KAROS_KEY_PASS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/karos.jks"
+            keytool -importkeystore -noprompt -srckeystore "$RUNNER_TEMP/karos.jks" -srcstorepass "$KS_PASS" \
+              -srcalias "$KS_ALIAS" -srckeypass "${KEY_PASS:-$KS_PASS}" -destkeystore "$RUNNER_TEMP/karos.p12" \
+              -deststoretype PKCS12 -deststorepass "$KS_PASS" -destkeypass "$KS_PASS" -destalias "$KS_ALIAS" > /dev/null
+            echo "KAROS_RELEASE=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Sem KAROS_KEYSTORE_B64 nos Secrets: APK com chave de teste (nao atualiza por cima)."
+          fi
+
       - name: Importar e exportar
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/karos.p12
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.KAROS_KEY_ALIAS }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.KAROS_KEYSTORE_PASS }}
+          MANIFESTO_CHAVE: ${{ secrets.KAROS_MANIFESTO_CHAVE }}
         run: |
           mkdir -p build/pacotes
           cd mobile
           python3 ferramentas/pacotes.py presets
           ~/godot/godot --headless --import || true
-          ~/godot/godot --headless --export-debug "Android" ../build/karos_mobile.apk
+          if [ "$KAROS_RELEASE" = "1" ]; then
+            ~/godot/godot --headless --export-release "Android" ../build/karos_mobile.apk
+          else
+            ~/godot/godot --headless --export-debug "Android" ../build/karos_mobile.apk
+          fi
+          test -s ../build/karos_mobile.apk
           for p in $(python3 ferramentas/pacotes.py nomes); do
             ~/godot/godot --headless --export-pack "pacote_$p" ../build/pacotes/$p.pck
           done
+          cp ../build/karos_mobile.apk ../build/pacotes/KarosMobile.apk
           python3 ferramentas/pacotes.py manifesto ../build/pacotes ${{ github.run_number }}
+          # assinatura do manifesto: o app so aceita pacotes (que agora trazem codigo) assinados por esta chave
+          if [ -n "$MANIFESTO_CHAVE" ]; then
+            printf '%s\n' "$MANIFESTO_CHAVE" > "$RUNNER_TEMP/m.pem"
+            openssl dgst -sha256 -sign "$RUNNER_TEMP/m.pem" -out ../build/pacotes/manifest.sig ../build/pacotes/manifest.json
+            rm -f "$RUNNER_TEMP/m.pem"
+          else
+            echo "::error::Falta o Secret KAROS_MANIFESTO_CHAVE: o app vai recusar estes pacotes."
+            exit 1
+          fi
           ls -la ../build ../build/pacotes
 
       - uses: actions/upload-artifact@v4
@@ -101,5 +139,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view mobile-pacotes >/dev/null 2>&1 || gh release create mobile-pacotes --title "Karos Mobile - pacotes do jogo" --notes "Mapas, personagens e roupas que o app baixa. O PUBLICAR_MOBILE.bat copia estes arquivos para o VPS." --prerelease
-          gh release upload mobile-pacotes build/pacotes/*.pck --clobber
+          gh release upload mobile-pacotes build/pacotes/*.pck build/pacotes/KarosMobile.apk --clobber
+          gh release upload mobile-pacotes build/pacotes/manifest.sig --clobber
           gh release upload mobile-pacotes build/pacotes/manifest.json --clobber
