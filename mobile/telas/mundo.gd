@@ -28,7 +28,7 @@ func _ready():
 	w.content_scale_size = Vector2i(int(nat.x * 0.75), int(nat.y * 0.75))   # 75%: decidido no teste do Redmi
 	_ceu()
 	cam = Camera3D.new()
-	cam.far = 3000
+	cam.far = 1600
 	add_child(cam)
 	eu = _boneco(Color(0.3, 0.9, 0.4), Jogo.nome)
 	add_child(eu)
@@ -54,6 +54,8 @@ func _teste():
 	yaw = 0.6
 	await get_tree().create_timer(0.5).timeout
 	get_viewport().get_texture().get_image().save_png("/tmp/mundo0.png")
+	if "--longe" in OS.get_cmdline_user_args():
+		get_tree().quit()
 	Input.action_press("ui_up")
 	await get_tree().create_timer(2.0).timeout
 	Input.action_release("ui_up")

@@ -16,6 +16,9 @@ func carregar(p: String) -> void:
 	mat.set_shader_parameter("camadas_b", load(pasta + "/camadas_b.png"))
 	if ResourceLoader.exists(pasta + "/sombra.png"):
 		mat.set_shader_parameter("sombra", load(pasta + "/sombra.png"))
+	if ResourceLoader.exists(pasta + "/longe.png"):
+		mat.set_shader_parameter("longe", load(pasta + "/longe.png"))
+		mat.set_shader_parameter("tem_longe", true)
 	var reps := [24.0, 24.0, 24.0, 24.0, 24.0, 24.0, 24.0, 24.0]
 	var cams: Array = info["camadas"]
 	for i in range(min(cams.size(), 8)):
