@@ -491,6 +491,8 @@ func abrir(nome: String, dados := {}):
 			j = JanelaFlores.new()
 		"classe":
 			j = JanelaClasse.new()
+		"slots":
+			j = JanelaSlots.new()
 		"pessoa":
 			j = JanelaPessoa.new()
 		"item":
@@ -2436,6 +2438,12 @@ class JanelaNpc extends Janela:
 						_botao(t, func():
 							hud.fechar(nome)
 							hud.abrir("flores", {"eid": eid, "npc": npc}))
+					"Equipamento composto", "Desmontar o equipamento", "Remover a Pedra da alma", "Caracteristicas do encanto", "Transferencia de car.":
+						var modo: String = {"Equipamento composto": "composto", "Desmontar o equipamento": "desmontar", "Remover a Pedra da alma": "pedra",
+							"Caracteristicas do encanto": "caracteristicas", "Transferencia de car.": "transferencia"}[t]
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.abrir("slots", {"eid": eid, "npc": npc, "modo": modo}))
 					"Desenvolver uma classe", "Introducao":
 						var intro: bool = t == "Introducao"
 						_botao(t, func():
@@ -3495,3 +3503,167 @@ class JanelaClasse extends Janela:
 		hud.mundo.aviso_rapido({0x11a: "Você agora é %s." % hud.Jogo.nome_classe(hud.Jogo.classe), 0x11b: "Erro de classe.",
 			0x11c: "Ouro insuficiente.", 0x11d: "Nível insuficiente.", 0x11e: "Falta o item necessário."}.get(cod, "Código %d" % cod))
 		atualizar()
+
+
+## Janelas de equipamento do PC com casas para itens: Equipamento composto (06/4f), Desmontar (06/5e),
+## Pedra da alma (06/4d), Caracteristicas do encanto (06/55), Transferencia de car. (06/59).
+## Tocar numa casa abre a lista dos itens da mochila que servem; o botao manda o pacote do PC.
+class JanelaSlots extends Janela:
+	const MODOS := {
+		"composto": ["Equipamento composto", ["Equipamento PK", "Equipamento comum"], "Combinar",
+			"Junte uma peça PK com uma peça comum da mesma parte. A peça PK passa a dar o seu efeito à comum."],
+		"desmontar": ["Desmontar o equipamento", ["Equipamento composto"], "Desmontar",
+			"Separe a peça PK da peça comum em que ela foi combinada."],
+		"pedra": ["Pedra da alma", ["Pedra da alma", "Peça de roupa"], "Colocar",
+			"Coloque uma Pedra da alma numa peça de roupa permanente. O efeito dura 30 dias."],
+		"caracteristicas": ["Características do encanto", ["Material", "Equipamento"], "Encantar",
+			"Use pedras para dar características (amarelas) ao equipamento."],
+		"transferencia": ["Transferência de car.", ["Extrair de:", "Para:", "Material"], "Transferir",
+			"Atenção! O item original (na casa da esquerda) será destruído! As características brancas passam para o outro item."]}
+	var modo := "composto"
+	var esc := []            # registro escolhido em cada casa (ou {})
+	var casas := []
+	var lista: ListaRolavel
+	var info: RichTextLabel
+	var _aberta := -1
+	func _init():
+		tam = Vector2(560, 440)
+	func montar():
+		modo = String(dados.get("modo", "composto"))
+		var m: Array = MODOS[modo]
+		titulo = m[0]
+		info = RichTextLabel.new()
+		info.bbcode_enabled = true
+		info.size = Vector2(corpo.size.x, 56)
+		info.add_theme_font_size_override("normal_font_size", 14)
+		info.text = m[3]
+		corpo.add_child(info)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, 62)
+		h.add_theme_constant_override("separation", 10)
+		corpo.add_child(h)
+		for i in m[1].size():
+			esc.append({})
+			var v := VBoxContainer.new()
+			var l := Label.new()
+			l.text = m[1][i]
+			l.add_theme_font_size_override("font_size", 13)
+			l.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+			v.add_child(l)
+			var b := Button.new()
+			b.custom_minimum_size = Vector2(160, 64)
+			b.expand_icon = true
+			b.add_theme_font_size_override("font_size", 12)
+			b.clip_text = true
+			var ii: int = i
+			b.pressed.connect(func(): _escolher(ii))
+			v.add_child(b)
+			casas.append(b)
+			h.add_child(v)
+		lista = ListaRolavel.new()
+		lista.position = Vector2(0, 160)
+		lista.size = Vector2(corpo.size.x, corpo.size.y - 212)
+		corpo.add_child(lista)
+		var hb := HBoxContainer.new()
+		hb.position = Vector2(0, corpo.size.y - 44)
+		hb.add_theme_constant_override("separation", 8)
+		corpo.add_child(hb)
+		var ok := botao(m[2], 140)
+		ok.pressed.connect(_executar)
+		hb.add_child(ok)
+		var f := botao("Fechar", 110)
+		f.pressed.connect(func(): hud.fechar(nome))
+		hb.add_child(f)
+		hud.Jogo.resposta_npc.connect(_resposta)
+		hud.Jogo.inventario_mudou.connect(_conferir)
+		_desenhar()
+	func _serve(i: int, v: Dictionary) -> bool:
+		var inf: Dictionary = hud.Itens.info(int(v["item"]))
+		var equip := int(inf.get("tipo", 0)) == 1
+		match modo:
+			"composto", "desmontar":
+				return equip
+			"pedra":
+				return (i == 0 and String(inf.get("nome", "")).to_lower().begins_with("pedra da alma")) or (i == 1 and int(inf.get("slot", 0)) in [26, 27, 28, 29])
+			"caracteristicas":
+				return (i == 0 and not equip) or (i == 1 and equip)
+			"transferencia":
+				return (i < 2 and equip) or (i == 2 and not equip)
+		return true
+	func _escolher(i: int):
+		_aberta = i
+		lista.limpar()
+		var usados := []
+		for e in esc:
+			if not e.is_empty():
+				usados.append("%d:%d" % [int(e["c"]), int(e["s"])])
+		var n := 0
+		for k in hud.Jogo.inventario:
+			var v: Dictionary = hud.Jogo.inventario[k]
+			if int(v["c"]) == 0 or int(v["item"]) == 999999 or k in usados or not _serve(i, v):
+				continue
+			n += 1
+			var vv := v
+			var rf: int = hud.Itens.reforco(v.get("rec", PackedByteArray()))
+			lista.linha("%s%s%s" % [hud.Itens.info(int(v["item"]))["nome"], (" +%d" % rf) if rf > 0 else "", (" x%d" % int(v["qtd"])) if int(v["qtd"]) > 1 else ""], func():
+				esc[i] = vv
+				lista.limpar()
+				_desenhar(), Color(1, 0.95, 0.85), 14)
+		if n == 0:
+			lista.linha("Nenhum item da mochila serve nesta casa.", func(): pass, Color(0.7, 0.7, 0.7), 14)
+		if not esc[i].is_empty():
+			lista.linha("(tirar da casa)", func():
+				esc[i] = {}
+				lista.limpar()
+				_desenhar(), Color(1, 0.6, 0.5), 14)
+	func _desenhar():
+		for i in casas.size():
+			var b: Button = casas[i]
+			if esc[i].is_empty():
+				b.icon = null
+				b.text = "Tocar para escolher"
+			else:
+				b.icon = hud.Itens.icone(int(esc[i]["item"]))
+				b.text = String(hud.Itens.info(int(esc[i]["item"]))["nome"])
+	func _conferir():
+		# o item saiu da mochila (usado ou destruido): esvazia a casa
+		for i in esc.size():
+			if esc[i].is_empty():
+				continue
+			var k := "%d:%d" % [int(esc[i]["c"]), int(esc[i]["s"])]
+			var v = hud.Jogo.inventario.get(k)
+			if v == null or int(v["item"]) != int(esc[i]["item"]):
+				esc[i] = {}
+		_desenhar()
+	func _executar():
+		for i in esc.size():
+			if esc[i].is_empty() and not (modo == "transferencia" and i == 2):
+				hud.mundo.aviso_rapido("Colocar o objeto na ranhura.")
+				return
+		var J = hud.Jogo
+		match modo:
+			"composto":
+				J.composto(esc[0], esc[1])
+			"desmontar":
+				J.desmontar(esc[0])
+			"pedra":
+				J.pedra_alma(esc[0], esc[1])
+			"caracteristicas":
+				J.caracteristicas(esc[0], esc[1])
+			"transferencia":
+				var src: Dictionary = esc[0]
+				var mats := [] if esc[2].is_empty() else [esc[2]]
+				hud.confirmar("Atenção! O item original (%s) será destruído! Quer continuar?" % hud.Itens.info(int(src["item"]))["nome"],
+					func(): J.transferir(src, esc[1], mats))
+	func _resposta(tp: String, cod: int, _v: int):
+		if not tp.begins_with("equip"):
+			return
+		var t := {0x1fd: "Combinação bem-sucedida.", 0x1fe: "Não foi possível combinar.", 0x1ff: "Você separou os itens com sucesso.",
+			0x200: "Falta o item necessário.", 0x201: "Não foi possível separar.", 0x1e5: "A Pedra da alma foi colocada.",
+			0x1e6: "Não foi possível colocar a Pedra da alma.", 0x175: "Características recebidas.", 0x174: "Não foi possível encantar.",
+			0x237: "A transferência só pode ser feita com equipamentos de alta performance.", 0x238: "A transferência só pode ser feita com equipamentos de alta performance.",
+			0x239: "Este material não é adequado para a transferência de características.", 0x23a: "O nível e a qualidade dos objetos devem corresponder.",
+			0x23b: "Você não tem dinheiro suficiente para transferir as características.", 0x23c: "O recurso foi transferido com sucesso para o item selecionado.",
+			0x23d: "Transferência falhada."}
+		hud.mundo.aviso_rapido(t.get(cod, "Código %d" % cod))
+		_conferir()

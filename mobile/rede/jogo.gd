@@ -346,6 +346,11 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 	elif cat == 0x06 and sub == 0x14 and d.size() >= 19:
 		# 06/14 troca aleatoria / fragmentos: +13 codigo (0x69 ok, 0x0b mochila, 0x6b falta, 0x6c falhou), +15 premio
 		resposta_npc.emit("troca", (d[13] << 8) | d[14], Pacote.ler_u32be(d, 15))
+	elif cat == 0x06 and (sub == 0x4f or sub == 0x5e or sub == 0x4d or sub == 0x59 or sub == 0x55):
+		# respostas das janelas de equipamento: codigo em +28 (06/4f), +16 (06/5e, 06/55), +32 (06/4d), +20 (06/59)
+		var o: int = {0x4f: 28, 0x5e: 16, 0x4d: 32, 0x59: 20, 0x55: 16}[sub]
+		if d.size() >= o + 2:
+			resposta_npc.emit("equip%02x" % sub, (d[o] << 8) | d[o + 1], 0)
 	elif cat == 0x06 and sub == 0x18 and d.size() >= 14:
 		# 06/18 encanto das flores: eid, grau, tipo, codigo (0x79 ok, 0x7a falhou sem perder, 0x7b perdeu, 0x7c erro)
 		resposta_npc.emit("flores", (d[12] << 8) | d[13], Pacote.ler_u32be(d, 4))
@@ -1386,6 +1391,61 @@ func mudar_classe(nova: int, rq: int) -> void:
 	d.append_array(Pacote.u32be(rq))
 	d.append_array(Pacote.u16be(0x11a))
 	conexao.enviar(0x08, 0x03, d)
+
+## janelas de equipamento: v = registros do inventario escolhidos ({c, s, item})
+func _cci(v: Dictionary) -> PackedByteArray:
+	var d := Pacote.u32be(int(v["c"]))
+	d.append_array(Pacote.u32be(int(v["s"])))
+	d.append_array(Pacote.u32be(int(v["item"])))
+	return d
+
+## 06/4f equipamento composto: eid, (sacola, casa, item) x 2, u16 0x1fd
+func composto(a: Dictionary, b: Dictionary) -> void:
+	var d := _eid()
+	d.append_array(_cci(a))
+	d.append_array(_cci(b))
+	d.append_array(Pacote.u16be(0x1fd))
+	conexao.enviar(0x06, 0x4f, d)
+
+## 06/5e desmontar: eid, sacola, casa, item, u16 (o servidor procura o item que tem a peca PK dentro)
+func desmontar(a: Dictionary) -> void:
+	var d := _eid()
+	d.append_array(_cci(a))
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x06, 0x5e, d)
+
+## 06/4d pedra da alma na peca de roupa: eid, pedra (sacola, casa, item), roupa (sacola, casa, item), 0, u16 0x1e5
+func pedra_alma(pedra: Dictionary, roupa: Dictionary) -> void:
+	var d := _eid()
+	d.append_array(_cci(pedra))
+	d.append_array(_cci(roupa))
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u16be(0x1e5))
+	conexao.enviar(0x06, 0x4d, d)
+
+## 06/59 transferencia de caracteristicas (sem eid): origem sacola/casa, destino sacola/casa, n materiais, 0x175, materiais LE
+func transferir(orig: Dictionary, dest: Dictionary, mats: Array) -> void:
+	var d := Pacote.u32be(int(orig["c"]))
+	d.append_array(Pacote.u32be(int(orig["s"])))
+	d.append_array(Pacote.u32be(int(dest["c"])))
+	d.append_array(Pacote.u32be(int(dest["s"])))
+	d.append_array(Pacote.u32be(mats.size()))
+	d.append_array(Pacote.u16be(0x175))
+	for m in mats:
+		var b := PackedByteArray([0, 0, 0, 0, 0, 0, 0, 0])
+		b.encode_u32(0, int(m["c"]))
+		b.encode_u32(4, int(m["s"]))
+		d.append_array(b)
+	conexao.enviar(0x06, 0x59, d)
+
+## 06/55 caracteristicas do encanto: material (sacola, casa), alvo (sacola, casa), u16 0x175
+func caracteristicas(mat: Dictionary, alvo: Dictionary) -> void:
+	var d := Pacote.u32be(int(mat["c"]))
+	d.append_array(Pacote.u32be(int(mat["s"])))
+	d.append_array(Pacote.u32be(int(alvo["c"])))
+	d.append_array(Pacote.u32be(int(alvo["s"])))
+	d.append_array(Pacote.u16be(0x175))
+	conexao.enviar(0x06, 0x55, d)
 
 ## itens do inventario com este numero e reforco (grau) >= g (0 = qualquer)
 func contar_grau(item: int, g: int) -> int:
