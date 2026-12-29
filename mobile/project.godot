@@ -15,8 +15,12 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Karos Mobile"
-run/main_scene="res://teste_mapa.tscn"
+run/main_scene="res://telas/inicio.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
+
+[autoload]
+
+Jogo="*res://rede/jogo.gd"
 
 [display]
 
