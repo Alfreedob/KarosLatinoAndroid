@@ -28,6 +28,10 @@ def presets():
     base = open(os.path.join(RAIZ, 'export_presets.cfg'), encoding='utf-8').read()
     opcoes = base[base.index('[preset.0.options]'):]
     code = re.search(r'version/code=(\d+)', opcoes).group(1)
+    nome_v = re.search(r'version/name="([^"]*)"', opcoes).group(1)
+    pg = os.path.join(RAIZ, 'project.godot')
+    t = open(pg, encoding='utf-8').read()
+    open(pg, 'w', encoding='utf-8').write(re.sub(r'config/version="[^"]*"', f'config/version="{nome_v}"', t))
     todos_rec, todos_brutos = [], []
     blocos = []
     for n, (nome, info) in enumerate(PACOTES.items(), 1):

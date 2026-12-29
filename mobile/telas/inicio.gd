@@ -22,10 +22,7 @@ func _ready():
 	w.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	w.content_scale_size = Vector2i(1280, 720)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	var fundo := ColorRect.new()
-	fundo.color = Color(0.07, 0.09, 0.13)
-	fundo.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(fundo)
+	Visual.fundo(self)
 	p_login = _tela_login()
 	p_canal = _tela_canal()
 	p_pers = _tela_personagens()
@@ -35,6 +32,14 @@ func _ready():
 	Jogo.entrou_na_lista.connect(func(): l_pers.text = "Escolha o personagem")
 	_mostrar(p_login)
 	var a := OS.get_cmdline_user_args()
+	if "--foto" in a:
+		await get_tree().create_timer(1.0).timeout
+		get_viewport().get_texture().get_image().save_png("/tmp/login.png")
+		_mostrar(p_pers); Jogo.personagens = [{"eid": 1, "nome": "Alfredo", "nivel": 85, "classe": 300}, {"eid": 2, "nome": "Paladina", "nivel": 40, "classe": 220}]
+		l_pers.text = "Escolha o personagem"; escolhido = 0; _listar()
+		await get_tree().create_timer(0.5).timeout
+		get_viewport().get_texture().get_image().save_png("/tmp/pers.png")
+		get_tree().quit()
 	var i := a.find("--entrar")          # teste automatico: --entrar <login> <senha> <servidor>
 	if i >= 0 and a.size() > i + 3:
 		e_login.text = a[i + 1]
@@ -47,44 +52,41 @@ func _mostrar(p: Control):
 		t.visible = t == p
 
 func _painel(titulo: String) -> VBoxContainer:
-	var c := CenterContainer.new()
-	c.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(c)
-	var pn := PanelContainer.new()
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.12, 0.14, 0.2, 0.95)
-	st.set_corner_radius_all(16)
-	st.set_content_margin_all(32)
-	pn.add_theme_stylebox_override("panel", st)
-	c.add_child(pn)
-	var v := VBoxContainer.new()
-	v.custom_minimum_size = Vector2(620, 0)
-	v.add_theme_constant_override("separation", 16)
-	pn.add_child(v)
-	var t := Label.new()
-	t.text = titulo
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 40)
-	t.add_theme_color_override("font_color", Color(1.0, 0.82, 0.4))
-	v.add_child(t)
+	var v := Visual.painel(self, 380.0)
+	if titulo != "":
+		var t := Label.new()
+		t.text = titulo
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.add_theme_font_size_override("font_size", 30)
+		t.add_theme_color_override("font_color", Visual.DOURADO.lightened(0.2))
+		v.add_child(t)
 	return v
 
 func _campo(pai: Control, dica: String, segredo := false) -> LineEdit:
 	var e := LineEdit.new()
 	e.placeholder_text = dica
 	e.secret = segredo
-	e.custom_minimum_size = Vector2(0, 72)
-	e.add_theme_font_size_override("font_size", 30)
+	e.custom_minimum_size = Vector2(0, 58)
+	e.add_theme_font_size_override("font_size", 24)
 	e.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_PASSWORD if segredo else LineEdit.KEYBOARD_TYPE_DEFAULT
+	e.custom_minimum_size = Vector2(0, 58)
+	e.add_theme_font_size_override("font_size", 24)
+	Visual.campo(e)
 	pai.add_child(e)
 	return e
 
 func _botao(pai: Control, texto: String, f: Callable) -> Button:
 	var b := Button.new()
 	b.text = texto
-	b.custom_minimum_size = Vector2(0, 80)
-	b.add_theme_font_size_override("font_size", 32)
+	b.custom_minimum_size = Vector2(0, 66)
+	b.add_theme_font_size_override("font_size", 28)
 	b.pressed.connect(f)
+	if texto in ["Voltar", "Trocar de canal"]:
+		Visual.botao_secundario(b)
+		b.custom_minimum_size = Vector2(0, 64)
+		b.add_theme_font_size_override("font_size", 24)
+	else:
+		Visual.botao(b)
 	pai.add_child(b)
 	return b
 
@@ -99,17 +101,18 @@ func _rotulo(pai: Control, texto := "", tam := 24) -> Label:
 
 # ---------- tela 1: login ----------
 func _tela_login() -> Control:
-	var v := _painel("Karos Latino")
+	var v := _painel("")
 	e_login = _campo(v, "Login")
 	e_login.text = Jogo.login
 	e_senha = _campo(v, "Senha", true)
 	e_senha.text_submitted.connect(func(_t): _entrar())
 	c_lembrar = CheckBox.new()
-	c_lembrar.text = "Lembrar meu login (a senha nunca fica salva)"
+	c_lembrar.text = "Lembrar meu login"
 	c_lembrar.button_pressed = Jogo.login != ""
-	c_lembrar.add_theme_font_size_override("font_size", 24)
+	c_lembrar.add_theme_font_size_override("font_size", 20)
+	c_lembrar.add_theme_color_override("font_color", Color(1, 1, 1, 0.8))
 	v.add_child(c_lembrar)
-	b_entrar = _botao(v, "Entrar", _entrar)
+	b_entrar = _botao(v, "JOGAR", _entrar)
 	l_aviso = _rotulo(v)
 	l_aviso.add_theme_color_override("font_color", Color(1, 0.5, 0.45))
 	var avan := HBoxContainer.new()
@@ -123,6 +126,19 @@ func _tela_login() -> Control:
 	e_servidor.add_theme_font_size_override("font_size", 20)
 	avan.add_child(e_servidor)
 	v.add_child(avan)
+	avan.visible = false                     # campo do servidor: escondido (5 toques na versao mostram)
+	var ver := Label.new()
+	ver.text = "versao %s" % ProjectSettings.get_setting("application/config/version", "")
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ver.add_theme_font_size_override("font_size", 16)
+	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
+	ver.mouse_filter = Control.MOUSE_FILTER_STOP
+	var toques := [0]
+	ver.gui_input.connect(func(ev):
+		if ev is InputEventScreenTouch and ev.pressed or ev is InputEventMouseButton and ev.pressed:
+			toques[0] += 1
+			if toques[0] >= 5: avan.visible = true)
+	v.add_child(ver)
 	return v.get_parent().get_parent()
 
 func _entrar():
@@ -156,8 +172,8 @@ func _ao_login(ok: bool, texto: String):
 
 # ---------- tela 2: servidor e canal ----------
 func _tela_canal() -> Control:
-	var v := _painel("Karos Latino")
-	l_canal = _rotulo(v, "Escolha o canal", 28)
+	var v := _painel("Escolha o canal")
+	l_canal = _rotulo(v, "", 4)
 	for ch in range(1, Jogo.CANAIS + 1):
 		_botao(v, "Canal %02d" % ch, _abrir.bind(ch))
 	_botao(v, "Voltar", func(): Jogo.sair(); _mostrar(p_login))
@@ -174,6 +190,7 @@ func _abrir(ch: int):
 # ---------- tela 3: personagens ----------
 func _tela_personagens() -> Control:
 	var v := _painel("Personagens")
+	v.custom_minimum_size = Vector2(460, 0)
 	l_pers = _rotulo(v, "", 26)
 	lista = VBoxContainer.new()
 	lista.add_theme_constant_override("separation", 10)
@@ -193,8 +210,9 @@ func _listar():
 		var b := Button.new()
 		b.toggle_mode = true
 		b.button_pressed = i == escolhido
-		b.custom_minimum_size = Vector2(0, 84)
-		b.add_theme_font_size_override("font_size", 28)
+		b.custom_minimum_size = Vector2(0, 76)
+		b.add_theme_font_size_override("font_size", 26)
+		Visual.botao_secundario(b)
 		b.text = "%s   -   Nv %d   -   %s" % [p["nome"], p["nivel"], Jogo.nome_classe(p["classe"])]
 		b.pressed.connect(func(): escolhido = i; _listar())
 		lista.add_child(b)
