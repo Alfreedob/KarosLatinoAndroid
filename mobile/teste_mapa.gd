@@ -13,7 +13,7 @@ var b_chao: Button
 var b_anim: Button
 var b_fps: Button
 var resolucoes := [1.0, 0.75, 0.5]
-var res_i := 0
+var res_i := 1  # padrao 75% (decidido no teste do Redmi Note 13)
 var simples := false
 var limites := [0, 30, 60]
 var lim_i := 0
