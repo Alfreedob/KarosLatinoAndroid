@@ -11,7 +11,7 @@ RAIZ = os.path.dirname(AQUI)
 # 'codigo': todo o jogo menos o lancador (telas/atualizar.gd + fundo), para o app se atualizar sem APK novo.
 # O lancador so cria o Jogo e abre telas/inicio.tscn - isso nao pode mudar sem aumentar apk_minimo.
 PACOTES = {
-    'codigo': {'pastas': ['rede', 'telas/arte/botoes', 'telas/arte/janela'], 'arquivos': [
+    'codigo': {'pastas': ['rede', 'telas/arte/botoes', 'telas/arte/janela', 'telas/arte/hud', 'telas/arte/equip'], 'arquivos': [
         'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd', 'telas/botao.gd', 'telas/hud.gd',
         'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader', 'vento.gdshader',
         'barra_vida.gdshader',

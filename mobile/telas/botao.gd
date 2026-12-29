@@ -10,6 +10,7 @@ var _img_on: Texture2D       # <nome>_on.png: usada quando "aceso" (AUTO/PK liga
 var nome_on := ""
 var _dedo := -1
 var aceso := false           # ligado (ex.: atacando sem parar)
+var alerta := false          # "!" vermelho piscando no canto (chegou carta, algo para ver)
 
 func _ready():
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -33,6 +34,10 @@ func _input(e):
 	elif e is InputEventScreenDrag and e.index == _dedo:
 		get_viewport().set_input_as_handled()
 
+func _process(_d):
+	if alerta:
+		queue_redraw()
+
 func _dentro(p: Vector2) -> bool:
 	return get_global_rect().has_point(p) and p.distance_to(get_global_rect().get_center()) <= size.x * 0.5
 
@@ -54,3 +59,12 @@ func _draw():
 		draw_string(f, c + Vector2(-w * 0.5, t * 0.35), texto, HORIZONTAL_ALIGNMENT_LEFT, -1, t, Color(1, 0.95, 0.85))
 	if aceso and _img_on == null:
 		draw_arc(c, r * 0.97, 0, TAU, 64, Color(1, 0.9, 0.3, 0.95), 5.0)
+	if alerta and (Time.get_ticks_msec() / 450) % 2 == 0:
+		var pc := Vector2(size.x * 0.86, size.y * 0.16)
+		var rr := size.x * 0.19
+		draw_circle(pc, rr + 1.5, Color(0, 0, 0, 0.8))
+		draw_circle(pc, rr, Color(0.9, 0.08, 0.05))
+		var f2 := get_theme_default_font()
+		var t2 := int(rr * 1.6)
+		var w2 := f2.get_string_size("!", HORIZONTAL_ALIGNMENT_CENTER, -1, t2).x
+		draw_string(f2, pc + Vector2(-w2 * 0.5, t2 * 0.36), "!", HORIZONTAL_ALIGNMENT_LEFT, -1, t2, Color.WHITE)

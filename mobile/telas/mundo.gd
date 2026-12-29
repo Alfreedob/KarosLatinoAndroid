@@ -548,7 +548,7 @@ func _mirar(id: int):
 	_anel.position.y = 0.05
 	n.add_child(_anel)
 	_painel_nome.text = n.get_node("nome").text if n.has_node("nome") else "Nv %d" % e["nivel"]
-	_painel.visible = true
+	_painel.visible = hud == null
 	_painel_alvo()
 
 func _painel_alvo():

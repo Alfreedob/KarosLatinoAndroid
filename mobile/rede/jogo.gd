@@ -20,6 +20,9 @@ signal aviso_sistema(texto: String)                    # 0b/01
 signal atalhos_mudaram
 signal golpe(alvo: int, dano: int, tipo: int, meu: bool)   # cada numero de dano (alvo -1 = eu; tipo 2 critico, 4 errou)
 signal entidade_hp(id: int)                    # 08/06: HP certo do monstro (o servidor manda depois de cada golpe)
+signal grupo_mudou                             # 03/06, 03/05, 03/0b
+signal cartas_mudaram                          # 10/04 cartas nao lidas
+signal status_mudou                            # 08/02 atributos (janela do personagem)
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -51,6 +54,9 @@ var mp_max := 1
 var experiencia := 0                         # 08/01 +63 experiencia dentro do nivel, +71 quanto falta para o proximo
 var exp_proximo := 0
 var atalhos := []                    # 02/05 +465: 36 x [id, tipo, numero] (tipo -1 = vazio); 12 por barra
+var grupo := []                     # 03/06: [{eid, lider, classe, hp, hp_max, mp, mp_max, nivel, canal, nome, mapa, x, y}]
+var cartas_novas := 0                # 10/04: cartas nao lidas no correio
+var status := {}                     # 08/02: atrib (5 base), atrib_mais (5), A {campo: valor}, B {campo: valor}
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -222,11 +228,101 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 					break
 				t += char(d.decode_u32(o))
 			aviso_sistema.emit(t)
+	elif cat == 0x03 and sub == 0x06:
+		_grupo_lista(d)
+	elif cat == 0x03 and sub == 0x05:
+		# 03/05 saiu do grupo: eid BE32, codigo BE16 (o proprio eid = o grupo acabou para mim)
+		if d.size() >= 4:
+			var quem := Pacote.ler_u32be(d, 0)
+			if quem == eid:
+				grupo = []
+			else:
+				grupo = grupo.filter(func(m): return m["eid"] != quem)
+				if grupo.size() <= 1:
+					grupo = []
+			grupo_mudou.emit()
+	elif cat == 0x03 and sub == 0x0b:
+		# 03/0b posicao de um do grupo no mini-mapa: eid BE32, mapa BE32, x, z (float LE)
+		if d.size() >= 16:
+			var quem := Pacote.ler_u32be(d, 0)
+			for m in grupo:
+				if m["eid"] == quem:
+					m["mapa"] = Pacote.ler_u32be(d, 4)
+					m["x"] = d.decode_float(8)
+					m["y"] = d.decode_float(12)
+	elif cat == 0x10 and sub == 0x04:
+		# 10/04 (ao entrar e quando chega carta): u32 BE cartas nao lidas
+		if d.size() >= 4:
+			cartas_novas = Pacote.ler_u32be(d, 0)
+			cartas_mudaram.emit()
+	elif cat == 0x08 and sub == 0x02:
+		_status(d)
 	elif cat == 0x04 and sub == 0x03:
 		if d.size() >= 5:
 			var id := Pacote.ler_u32be(d, 1) & 0xffff
 			if entidades.erase(id):
 				entidade_sumiu.emit(id)
+
+## 03/06 lista do grupo: +0 modo (0 tudo, 1 atualiza), +1 numero BE16, registros de 33 bytes LE
+## (u8 lider, eid, classe, HP, HP max, MP, MP max, nivel, canal), depois os nomes (u8 letras, UTF-32LE, 4 zeros)
+func _grupo_lista(d: PackedByteArray) -> void:
+	if d.size() < 3:
+		return
+	var n := (d[1] << 8) | d[2]
+	var lista := []
+	var o := 3
+	for i in n:
+		if o + 33 > d.size():
+			return
+		lista.append({"lider": d[o] != 0, "eid": d.decode_u32(o + 1), "classe": d.decode_u32(o + 5), "hp": d.decode_u32(o + 9),
+			"hp_max": maxi(1, d.decode_u32(o + 13)), "mp": d.decode_u32(o + 17), "mp_max": maxi(1, d.decode_u32(o + 21)),
+			"nivel": d.decode_u32(o + 25), "canal": d.decode_u32(o + 29), "nome": "", "mapa": -1, "x": 0.0, "y": 0.0})
+		o += 33
+	for m in lista:
+		if o >= d.size():
+			break
+		var k := d[o]
+		var t := ""
+		for j in k:
+			if o + 1 + 4 * j + 4 <= d.size():
+				t += char(d.decode_u32(o + 1 + 4 * j))
+		m["nome"] = t
+		o += 1 + 4 * k + 4
+	# atualizacao (modo 1): guarda o que ja se sabia da posicao
+	for m in lista:
+		for v in grupo:
+			if v["eid"] == m["eid"]:
+				m["mapa"] = v["mapa"]
+				m["x"] = v["x"]
+				m["y"] = v["y"]
+	grupo = lista if lista.size() > 1 else []
+	grupo_mudou.emit()
+
+## 08/02 atributos (docs/stats.md do servidor): +6 5 x u16 base (forca, destreza, vitalidade, inteligencia, sabedoria),
+## +18 5 x u16 bonus; bloco A (+32, total) e B (+412, base) de floats LE. A janela mostra A e (+A-B).
+const STATUS_CAMPOS := {"hp": 0, "reg_hp": 4, "mp": 12, "reg_mp": 16, "alcance": 24, "evasao": 28, "bloqueio": 32,
+	"atq_fis": 52, "vel_atq": 56, "def_fis": 64, "atq_mag": 80, "def_mag": 88, "vel_hab": 96, "mult_crit": 100,
+	"atq_fis_mais": 116, "atq_mag_mais": 124, "crit": 132, "absorve_hp": 304, "absorve_mp": 316, "reflete": 292}
+func _status(d: PackedByteArray) -> void:
+	if d.size() < 412 + 140:
+		return
+	var at := []
+	var mais := []
+	for i in 5:
+		at.append(_u16_ok(d, 6 + 2 * i))
+		mais.append(_u16_ok(d, 18 + 2 * i))
+	var a := {}
+	var b := {}
+	for k in STATUS_CAMPOS:
+		a[k] = d.decode_float(32 + STATUS_CAMPOS[k])
+		b[k] = d.decode_float(412 + STATUS_CAMPOS[k]) if 412 + STATUS_CAMPOS[k] + 4 <= d.size() else a[k]
+	status = {"atrib": at, "atrib_mais": mais, "A": a, "B": b}
+	status_mudou.emit()
+
+## u16 dos atributos: o servidor grava em LE; se der um numero absurdo, le em BE
+static func _u16_ok(d: PackedByteArray, o: int) -> int:
+	var v := d.decode_u16(o)
+	return v if v < 20000 else ((d[o] << 8) | d[o + 1])
 
 ## escolheu o personagem: 02/04 (+0 eid BE, +4 zeros) - mesmo pacote do cliente de PC
 func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
@@ -238,6 +334,9 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	mapa_id = 0
 	no_mundo = false
 	entidades.clear()
+	grupo = []
+	cartas_novas = 0
+	status = {}
 	var d := Pacote.u32be(eid)
 	d.append_array(PackedByteArray([0, 0, 0, 0]))
 	conexao.enviar(0x02, 0x04, d)
