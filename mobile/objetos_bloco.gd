@@ -15,13 +15,34 @@ static func malhas_do_modelo(caminho: String) -> Array:
 	var out: Array = []
 	if ResourceLoader.exists(caminho):
 		var cena: Node = (load(caminho) as PackedScene).instantiate()
+		var nome := caminho.get_file().get_basename()
+		var vento := nome.begins_with("arv_") or nome.begins_with("n_grass") or nome.begins_with("n_flower") \
+			or nome.contains("grass") or nome.contains("strawsheaf")
 		for m in cena.find_children("*", "MeshInstance3D", true, false):
 			var mi := m as MeshInstance3D
 			if mi.mesh:
+				if vento:
+					_por_vento(mi.mesh, nome)
 				out.append(mi.mesh)
 		cena.free()
 	_malhas[caminho] = out
 	return out
+
+## folhas (materiais com recorte de transparencia) passam a usar o shader de vento
+static func _por_vento(mesh: Mesh, nome: String) -> void:
+	var h: float = maxf(mesh.get_aabb().end.y, 0.1)
+	var grama := not nome.begins_with("arv_")
+	for i in mesh.get_surface_count():
+		var mat := mesh.surface_get_material(i) as BaseMaterial3D
+		if mat == null or mat.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR or mat.albedo_texture == null:
+			continue
+		var sm := ShaderMaterial.new()
+		sm.shader = preload("res://vento.gdshader")
+		sm.set_shader_parameter("textura", mat.albedo_texture)
+		sm.set_shader_parameter("altura", h)
+		sm.set_shader_parameter("forca", 0.09 if grama else 0.03)
+		sm.set_shader_parameter("rapidez", 1.3 if grama else 0.9)
+		mesh.surface_set_material(i, sm)
 
 func carregar(mapa: String, pasta: String) -> void:
 	var p := pasta + "/objetos.json"

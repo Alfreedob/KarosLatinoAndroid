@@ -13,7 +13,7 @@ RAIZ = os.path.dirname(AQUI)
 PACOTES = {
     'codigo': {'pastas': ['rede'], 'arquivos': [
         'telas/inicio.gd', 'telas/inicio.tscn', 'telas/mundo.gd', 'telas/mundo.tscn', 'telas/joystick.gd',
-        'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader',
+        'telas/visual.gd', 'bloco_terreno.gd', 'mapa_terreno.gd', 'objetos_bloco.gd', 'terreno.gdshader', 'vento.gdshader',
         'dados/classes.json'], 'titulo': 'Codigo do jogo'},
     'berneo': {'pastas': ['mapa/berneo'], 'arquivos': [], 'titulo': 'Mapa de Berneo'},
     'personagens': {'pastas': ['modelos'], 'arquivos': ['dados/roupas.json'], 'titulo': 'Personagens, roupas e monstros'},
