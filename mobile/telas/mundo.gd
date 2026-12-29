@@ -18,7 +18,7 @@ var _andando := false
 var _dir_env := Vector2.ZERO
 var marcas := {}                # id -> Node3D
 var _eu_equip := {}
-var _aranha := preload("res://modelos/aranha.glb")
+var _aranha: PackedScene   # carregada so na hora (vem do pacote "personagens")
 const ARANHA_NPC := 1001801     # Aranha pequena (nivel 1) de Berneo
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
 const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
@@ -261,6 +261,8 @@ func _apareceu(id: int):
 		marcas[id].queue_free()
 	var n: Node3D
 	if e["tipo"] == 1 and e["npc"] == ARANHA_NPC:
+		if _aranha == null:
+			_aranha = load("res://modelos/aranha.glb")
 		n = Node3D.new()
 		var a: Node3D = _aranha.instantiate()
 		a.scale = Vector3.ONE * 0.6 * 0.1

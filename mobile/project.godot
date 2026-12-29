@@ -15,7 +15,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 [application]
 
 config/name="Karos Mobile"
-run/main_scene="res://telas/inicio.tscn"
+run/main_scene="res://telas/atualizar.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
 [autoload]

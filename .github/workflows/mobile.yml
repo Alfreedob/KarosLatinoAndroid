@@ -71,11 +71,16 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
-          mkdir -p build
+          mkdir -p build/pacotes
           cd mobile
+          python3 ferramentas/pacotes.py presets
           ~/godot/godot --headless --import || true
           ~/godot/godot --headless --export-debug "Android" ../build/karos_mobile.apk
-          ls -la ../build
+          for p in $(python3 ferramentas/pacotes.py nomes); do
+            ~/godot/godot --headless --export-pack "pacote_$p" ../build/pacotes/$p.pck
+          done
+          python3 ferramentas/pacotes.py manifesto ../build/pacotes ${{ github.run_number }}
+          ls -la ../build ../build/pacotes
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,3 +95,11 @@ jobs:
           cp build/karos_mobile.apk KarosMobile-teste-${{ github.run_number }}.apk
           for a in $(gh release view mobile-teste --json assets -q '.assets[].name'); do gh release delete-asset mobile-teste "$a" -y; done
           gh release upload mobile-teste KarosMobile-teste-${{ github.run_number }}.apk
+
+      - name: Publicar os pacotes na release "mobile-pacotes" (o celular baixa daqui se o VPS ainda nao tiver)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view mobile-pacotes >/dev/null 2>&1 || gh release create mobile-pacotes --title "Karos Mobile - pacotes do jogo" --notes "Mapas, personagens e roupas que o app baixa. O PUBLICAR_MOBILE.bat copia estes arquivos para o VPS." --prerelease
+          gh release upload mobile-pacotes build/pacotes/*.pck --clobber
+          gh release upload mobile-pacotes build/pacotes/manifest.json --clobber
