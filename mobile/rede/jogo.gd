@@ -31,6 +31,9 @@ signal gacha_premio(item: int, qtd: int)       # 15/04
 signal armazem_mudou                           # 06/1c
 signal recebeu_item(item: int, qtd: int)       # 06/03 codigo 0x5B
 signal artesanato_feito(receita: int, codigo: int)   # 06/16
+signal amigos_mudaram                          # 03/0e, 03/0d
+signal guilda_mudou                            # 0c/00, 0c/01, 0c/05, 0c/07
+signal convite(tipo: String, d: Dictionary)    # "grupo" 03/03, "amigo" 03/0c, "guilda" 0c/04: pedir Sim/Nao
 
 const HOST_PADRAO := "79.182.27.45"
 const PORTA_HEALTH := 10200
@@ -80,6 +83,10 @@ var armazem_cap := 0
 var fletta := [0, 0, 0]              # 08/01 +51 atual, +55 preciso, +59 pontos
 var conta_pk := 0                    # 08/01 +95
 var moral := 0                       # 08/01 +39 (PK/heroi)
+var amigos := {}                     # 03/0e: eid -> {nome, nivel, classe, online}
+var guilda := {}                     # 0c/00: {id, mestre, nivel, pontos, nome, nome_mestre, aviso, cargos[6]} ({} = sem guilda)
+var guilda_membros := {}             # 0c/01: eid -> {nome, nivel, classe, cargo, mapa (0 = fora do jogo), memo}
+var bloqueados: Array = []           # lista local (como o CGuiBlockList do PC: no maximo 30): nomes cujo bate-papo some
 var entidades := {}                  # id -> {tipo 0 jogador / 1 monstro, nome, nivel, npc, pos, destino, modo}
 var conta: Node
 var conexao: Node
@@ -234,7 +241,8 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				var resto := z.slice(i0 + 1)
 				var i1 := resto.find(0)
 				var tx := (resto.slice(0, i1) if i1 >= 0 else resto).get_string_from_utf8()
-				chat.emit(Pacote.ler_u32be(d, 4), nm, tx)
+				if not bloqueados.has(nm):
+					chat.emit(Pacote.ler_u32be(d, 4), nm, tx)
 	elif cat == 0x03 and sub == 0x08:
 		# 03/08 grito: +0 custo BE, +4 u16, +6 u8, nome\0, texto\0 (vai para todos do servidor)
 		if d.size() >= 9:
@@ -257,6 +265,96 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			aviso_sistema.emit(t)
 	elif cat == 0x03 and sub == 0x06:
 		_grupo_lista(d)
+	elif cat == 0x03 and (sub == 0x03 or sub == 0x0c) and d.size() >= 10:
+		_convite_03(sub, d)
+	elif cat == 0x03 and sub == 0x0d and d.size() >= 8:
+		# 03/0d amigo removido: a, b; se a sou eu, tirei b; senao a me tirou
+		var a := Pacote.ler_u32be(d, 0)
+		var b := Pacote.ler_u32be(d, 4)
+		var outro := b if a == eid else a
+		if a != eid and amigos.has(outro):
+			aviso_sistema.emit("Personagem %s removi-o da lista de amigos." % amigos[outro]["nome"])
+		amigos.erase(outro)
+		amigos_mudaram.emit()
+	elif cat == 0x03 and sub == 0x0e and d.size() >= 28:
+		# 03/0e amigo: +0 eu BE, +4 modo BE (1 limpa e poe, 3 poe/atualiza, 4 atualiza e "em linha"), LE eid, online, 0, nivel, classe, nome\0
+		var modo := Pacote.ler_u32be(d, 4)
+		var fe := Pacote.ler_u32le(d, 8)
+		if modo == 1:
+			amigos.clear()
+		if fe != 0:
+			var nm := _cstr(d, 28)
+			amigos[fe] = {"nome": nm, "online": Pacote.ler_u32le(d, 12) != 0, "nivel": Pacote.ler_u32le(d, 20), "classe": Pacote.ler_u32le(d, 24)}
+			if modo == 4:
+				aviso_sistema.emit("%s em linha." % nm)
+		amigos_mudaram.emit()
+	elif cat == 0x0c and sub == 0x00 and d.size() >= 180:
+		# 0c/00 guilda: 180 B LE (+0 id, +4 mestre, +20 nivel, +24 pontos), depois nome, mestre, 3 vazios, aviso, 6 cargos
+		var st := _cstrs(d, 180, 12)
+		guilda = {"id": Pacote.ler_u32le(d, 0), "mestre": Pacote.ler_u32le(d, 4), "nivel": Pacote.ler_u32le(d, 20),
+			"pontos": Pacote.ler_u32le(d, 24), "nome": st[0], "nome_mestre": st[1], "aviso": st[5], "cargos": st.slice(6, 12)}
+		guilda_mudou.emit()
+	elif cat == 0x0c and sub == 0x01 and d.size() >= 37:
+		# 0c/01 membro: +0 tipo BE (1/4 limpa e poe, 2 poe, 5 atualiza), LE 0, eid, nivel, classe, cargo, mapa, 0, 0; nome\0 memo\0
+		var k := Pacote.ler_u32be(d, 0)
+		if k == 1 or k == 4:
+			guilda_membros.clear()
+		var me_ := Pacote.ler_u32le(d, 8)
+		var st := _cstrs(d, 36, 2)
+		guilda_membros[me_] = {"nome": st[0], "memo": st[1], "nivel": Pacote.ler_u32le(d, 12), "classe": Pacote.ler_u32le(d, 16),
+			"cargo": Pacote.ler_u32le(d, 20), "mapa": Pacote.ler_u32le(d, 24)}
+		guilda_mudou.emit()
+	elif cat == 0x0c and sub == 0x04 and d.size() >= 14:
+		# 0c/04 convite: a, b, codigo, extra, nome1, nome2, nome3 (0xdb convite: nome1 quem convida, nome3 a guilda)
+		var cod := (d[8] << 8) | d[9]
+		var st := _cstrs(d, 14, 3)
+		match cod:
+			0xdb:
+				convite.emit("guilda", {"a": Pacote.ler_u32be(d, 0), "texto": "Você recebeu uma oferta para participar da guilda %s." % st[2], "nome": st[0]})
+			0xdd:
+				aviso_sistema.emit("Convite aceito.")
+			0xdc:
+				aviso_sistema.emit("O convite para a guilda foi recusado.")
+			0xde:
+				aviso_sistema.emit("Não há autoridade para enviar um convite.")
+			0xdf:
+				aviso_sistema.emit("A guilda atingiu um limite no número de membros.")
+			0xe0:
+				aviso_sistema.emit("Esse personagem já está em uma guilda.")
+			0xe1:
+				aviso_sistema.emit("O personagem não está online.")
+	elif cat == 0x0c and sub == 0x05 and d.size() >= 8:
+		# 0c/05 saiu/expulso: quem fez, quem saiu, codigo 0xe7
+		var alvo := Pacote.ler_u32be(d, 4)
+		if alvo == eid:
+			guilda = {}
+			guilda_membros.clear()
+		else:
+			guilda_membros.erase(alvo)
+		guilda_mudou.emit()
+	elif cat == 0x0c and sub == 0x07 and d.size() >= 10:
+		# 0c/07 dissolver: 0xe8 pergunta (confirmar de novo), 0xec feita, 0xea negada
+		var cod := (d[8] << 8) | d[9]
+		if cod == 0xec:
+			guilda = {}
+			guilda_membros.clear()
+			aviso_sistema.emit("A guilda foi dissolvida.")
+			guilda_mudou.emit()
+		elif cod == 0xe8:
+			convite.emit("dissolver", {"texto": "Dissolver a guilda?"})
+	elif cat == 0x0c and sub == 0x03 and d.size() >= 8:
+		var cod := (d[6] << 8) | d[7]
+		aviso_sistema.emit({0xe2: "A guilda foi criada.", 0xe3: "Você já é membro de uma guilda.", 0xe4: "Para criar uma guilda é preciso o nível 10 ou mais.",
+			0xe5: "Ouro insuficiente para criar a guilda (50.000).", 0xe6: "Este nome de guilda já existe."}.get(cod, "Guilda: código %d" % cod))
+	elif cat == 0x0c and (sub == 0x13 or sub == 0x14):
+		var o := 8 if sub == 0x13 else 16
+		if d.size() >= o + 2:
+			var cod := (d[o] << 8) | d[o + 1]
+			if sub == 0x13:
+				aviso_sistema.emit({0xee: "Nível da guilda aumentado.", 0x16c: "A guilda já está no nível máximo.", 0x16d: "Membros insuficientes.",
+					0x16e: "Faltam itens.", 0x16f: "Pontos da guilda insuficientes.", 0x0c: "Só o mestre da guilda pode fazer isso.", 10: "Ouro insuficiente."}.get(cod, "Código %d" % cod))
+			else:
+				aviso_sistema.emit("Concentrado de fletta doado." if cod == 0xee else ("Você não tem o item." if cod == 9 else "Não foi possível doar."))
 	elif cat == 0x03 and sub == 0x05:
 		# 03/05 saiu do grupo: eid BE32, codigo BE16 (o proprio eid = o grupo acabou para mim)
 		if d.size() >= 4:
@@ -490,6 +588,55 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 
 ## 03/06 lista do grupo: +0 modo (0 tudo, 1 atualiza), +1 numero BE16, registros de 33 bytes LE
 ## (u8 lider, eid, classe, HP, HP max, MP, MP max, nivel, canal), depois os nomes (u8 letras, UTF-32LE, 4 zeros)
+## 03/03 (grupo) e 03/0c (amigo): a BE, b BE, codigo BE16, nome1\0, nome2\0
+func _convite_03(sub: int, d: PackedByteArray) -> void:
+	var a := Pacote.ler_u32be(d, 0)
+	var b := Pacote.ler_u32be(d, 4)
+	var cod := (d[8] << 8) | d[9]
+	var st := _cstrs(d, 10, 2)
+	var dd := {"a": a, "b": b, "n1": st[0], "n2": st[1], "nome": st[0]}
+	if sub == 0x03:
+		match cod:
+			0x31:
+				if not bloqueados.has(st[0]):
+					dd["texto"] = "%s convida - o para o esquadrão." % st[0]
+					convite.emit("grupo", dd)
+			0x33:
+				aviso_sistema.emit("[%s] recusou o convite." % st[1])
+			0x34:
+				aviso_sistema.emit("Esquadrão formado.")
+			0x35:
+				aviso_sistema.emit("%s já é membro de um esquadrão." % st[1])
+	else:
+		match cod:
+			0x170:
+				if not bloqueados.has(st[0]):
+					dd["texto"] = "%s quer adicioná-lo à sua lista de amigos. Permissão?" % st[0]
+					convite.emit("amigo", dd)
+			0x171, 0x175:
+				aviso_sistema.emit("O personagem foi adicionado à lista de amigos.")
+			0x172:
+				aviso_sistema.emit("Outro jogador recusou o seu pedido.")
+			0x174:
+				aviso_sistema.emit("Sua lista de amigos está cheia.")
+
+static func _cstr(d: PackedByteArray, o: int) -> String:
+	if o >= d.size():
+		return ""
+	var z := d.slice(o)
+	var i := z.find(0)
+	return (z.slice(0, i) if i >= 0 else z).get_string_from_utf8()
+
+## n textos com zero no fim, a partir de o
+static func _cstrs(d: PackedByteArray, o: int, n: int) -> Array:
+	var out := []
+	for i in n:
+		var z := d.slice(o) if o < d.size() else PackedByteArray()
+		var k := z.find(0)
+		out.append((z.slice(0, k) if k >= 0 else z).get_string_from_utf8())
+		o += (k + 1) if k >= 0 else z.size()
+	return out
+
 func _grupo_lista(d: PackedByteArray) -> void:
 	if d.size() < 3:
 		return
@@ -559,6 +706,10 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	mapa_id = 0
 	no_mundo = false
 	entidades.clear()
+	amigos.clear()
+	guilda = {}
+	guilda_membros.clear()
+	carregar_bloqueados()
 	grupo = []
 	cartas_novas = 0
 	status = {}
@@ -992,6 +1143,146 @@ func artesanato(npc: int, receita: int) -> void:
 	d.append_array(Pacote.u32be(receita))
 	d.append_array(Pacote.u16be(0x6f))
 	conexao.enviar(0x06, 0x16, d)
+
+## ---------------------------------------------------------------- comunidade
+func _codigo(a: int, b: int, cod: int, n1: String, n2: String) -> PackedByteArray:
+	var d := Pacote.u32be(a)
+	d.append_array(Pacote.u32be(b))
+	d.append_array(Pacote.u16be(cod))
+	d.append_array(n1.to_utf8_buffer())
+	d.append(0)
+	d.append_array(n2.to_utf8_buffer())
+	d.append(0)
+	return d
+
+## 03/03 convidar para o esquadrao pelo nome (eid 0 = o servidor procura pelo nome)
+func grupo_convidar(alvo: String, alvo_eid := 0) -> void:
+	conexao.enviar(0x03, 0x03, _codigo(eid, alvo_eid, 0x31, nome, alvo))
+
+func grupo_responder(dd: Dictionary, sim: bool) -> void:
+	conexao.enviar(0x03, 0x03, _codigo(int(dd["a"]), eid, 0x32 if sim else 0x33, String(dd["n1"]), nome))
+
+## 03/05 sair do esquadrao
+func grupo_sair() -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u16be(0))
+	conexao.enviar(0x03, 0x05, d)
+
+## 03/0c pedido de amizade (codigo 0x170)
+func amigo_pedir(alvo: String) -> void:
+	conexao.enviar(0x03, 0x0c, _codigo(eid, 0, 0x170, nome, alvo))
+
+func amigo_responder(dd: Dictionary, sim: bool) -> void:
+	conexao.enviar(0x03, 0x0c, _codigo(int(dd["a"]), eid, 0x171 if sim else 0x172, String(dd["n1"]), nome))
+
+## 03/0d remover amigo: eu, ele, 0x175
+func amigo_remover(outro: int) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(outro))
+	d.append_array(Pacote.u16be(0x175))
+	conexao.enviar(0x03, 0x0d, d)
+
+func _guilda_cab(cod: int) -> PackedByteArray:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(int(guilda.get("id", 0))))
+	d.append_array(Pacote.u16be(cod))
+	return d
+
+## 0c/04 convite: eu, guilda, 0xdb, extra 0, alvo\0, \0, \0
+func guilda_convidar(alvo: String) -> void:
+	var d := _guilda_cab(0xdb)
+	d.append_array(Pacote.u32be(0))
+	d.append_array(alvo.to_utf8_buffer())
+	d.append_array(PackedByteArray([0, 0, 0]))
+	conexao.enviar(0x0c, 0x04, d)
+
+func guilda_responder(sim: bool) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u16be(0xdd if sim else 0xdc))
+	d.append_array(Pacote.u32be(0))
+	d.append_array(PackedByteArray([0, 0, 0]))
+	conexao.enviar(0x0c, 0x04, d)
+
+## 0c/05 sair (alvo = eu) ou expulsar (alvo = membro): eu, alvo, 0xe7
+func guilda_sair(alvo := 0) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(alvo if alvo else eid))
+	d.append_array(Pacote.u16be(0xe7))
+	conexao.enviar(0x0c, 0x05, d)
+
+## 0c/07 dissolver (o servidor pergunta de novo com 0xe8; mandar de novo confirma)
+func guilda_dissolver() -> void:
+	conexao.enviar(0x0c, 0x07, _guilda_cab(0xe8))
+
+## 0c/11 cargo de um membro: eu, guilda, 0xee, alvo, cargo (1..5)
+func guilda_cargo(alvo: int, cargo: int) -> void:
+	var d := _guilda_cab(0xee)
+	d.append_array(Pacote.u32be(alvo))
+	d.append_array(Pacote.u32be(cargo))
+	conexao.enviar(0x0c, 0x11, d)
+
+## 0c/10 aviso e nomes dos cargos: eu, guilda, codigo, 12 u32, aviso\0, 6 cargos\0
+func guilda_aviso(aviso: String) -> void:
+	var d := _guilda_cab(0xee)
+	for i in 12:
+		d.append_array(Pacote.u32be(0))
+	d.append_array(aviso.to_utf8_buffer())
+	d.append(0)
+	for c in guilda.get("cargos", ["", "", "", "", "", ""]):
+		d.append_array(String(c).to_utf8_buffer())
+		d.append(0)
+	conexao.enviar(0x0c, 0x10, d)
+
+## 0c/13 subir o nivel da guilda (so o mestre)
+func guilda_subir() -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u16be(0xee))
+	conexao.enviar(0x0c, 0x13, d)
+
+## 0c/14 doar concentrado de fletta (item 90011): eu, guilda, u64 quantos, 0xee
+func guilda_doar(n: int) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u32be(int(guilda.get("id", 0))))
+	d.append_array(Pacote.u32be(0))
+	d.append_array(Pacote.u32be(n))
+	d.append_array(Pacote.u16be(0xee))
+	conexao.enviar(0x0c, 0x14, d)
+
+## 0c/03 criar guilda no NPC: eu, u16 letras, u16 0xe2, cada letra em u32 LE, 0 no fim
+func guilda_criar(nm: String) -> void:
+	var d := Pacote.u32be(eid)
+	d.append_array(Pacote.u16be(nm.length()))
+	d.append_array(Pacote.u16be(0xe2))
+	for i in nm.length():
+		var b := PackedByteArray([0, 0, 0, 0])
+		b.encode_u32(0, nm.unicode_at(i))
+		d.append_array(b)
+	d.append_array(PackedByteArray([0, 0, 0, 0]))
+	conexao.enviar(0x0c, 0x03, d)
+
+## lista local de bloqueados (como no PC, no maximo 30)
+func bloquear(nm: String) -> String:
+	nm = nm.strip_edges()
+	if nm == "" or bloqueados.has(nm):
+		return ""
+	if bloqueados.size() >= 30:
+		return "Você não pode bloquear mais de 30 contas."
+	bloqueados.append(nm)
+	_salvar_bloqueados()
+	return "Bloqueio completo."
+
+func desbloquear(nm: String) -> void:
+	bloqueados.erase(nm)
+	_salvar_bloqueados()
+
+func _salvar_bloqueados() -> void:
+	_cfg.set_value("bloqueados", nome if nome != "" else "_", bloqueados)
+	_cfg.save(ARQ)
+
+func carregar_bloqueados() -> void:
+	bloqueados = Array(_cfg.get_value("bloqueados", nome, []))
 
 ## so os niveis (06/2e): quantas paginas o cofre do personagem ja tem e se ha cofre da guilda
 func armazem_niveis(npc: int) -> void:

@@ -43,7 +43,7 @@ const MENU := [["inventario", 640, "Inventario"], ["personagem", 572, "Personage
 const EXPANDIR := 300                   # botao expandir/voltar, na fila de cima
 # icones que aparecem embaixo do menu ao expandir (y = 125, raio 24), centro x da direita
 const EXTRAS := [["cartas", 300, "Cartas"], ["premios", 368, "Premios de entrada"], ["gacha", 436, "Gacha"],
-	["lojacash", 504, "Loja"], ["anuncios", 572, "Anuncios"]]
+	["lojacash", 504, "Loja"], ["anuncios", 572, "Anuncios"], ["comunidade", 640, "Comunidade"]]
 # em volta do mini-mapa: coluna a esquerda da moldura (x 236 da direita)
 const MAPA_BTNS := [["mais", 92], ["menos", 134], ["mapa", 176], ["bencao", 218]]
 
@@ -135,6 +135,9 @@ func _ready():
 	Jogo.recebeu_item.connect(func(it, q):
 		_sistema("Recebeu: %s%s" % [Itens.info(it)["nome"], (" (%d)" % q) if q > 1 else ""]))
 	Jogo.grupo_mudou.connect(func(): grupo_hud.queue_redraw())
+	Jogo.convite.connect(_convite)
+	Jogo.amigos_mudaram.connect(func(): _atualizar_janela("amigos"))
+	Jogo.guilda_mudou.connect(func(): _atualizar_janela("guilda"))
 	Jogo.status_mudou.connect(func():
 		for j in janelas.values():
 			j.atualizar())
@@ -204,6 +207,8 @@ func _extra(nome: String, titulo: String):
 			_alertas()
 		"gacha":
 			abrir("gacha")
+		"comunidade":
+			abrir("comunidade")
 		_:
 			mundo.aviso_rapido(titulo + ": em breve.")
 
@@ -232,8 +237,32 @@ func de_grade(v: Dictionary) -> Dictionary:
 		w["s"] = v["s0"]
 	return w
 
-func confirmar(texto: String, ok: Callable):
-	abrir("confirma", {"texto": texto, "ok": ok})
+func confirmar(texto: String, ok: Callable, nao := Callable()):
+	if janelas.has("confirma"):
+		fechar("confirma")
+	abrir("confirma", {"texto": texto, "ok": ok, "nao": nao})
+
+## caixa de texto como a do PC (CGuiFriendAdd / CGuiBlockListAdd: explicacao, campo, Confirmar / Cancelar)
+func pedir_texto(titulo: String, explica: String, ok: Callable, inicial := "", maximo := 16):
+	if janelas.has("texto"):
+		fechar("texto")
+	abrir("texto", {"titulo": titulo, "texto": explica, "ok": ok, "ini": inicial, "max": maximo})
+
+func _atualizar_janela(n: String):
+	if janelas.has(n):
+		janelas[n].atualizar()
+
+## convites que chegam: esquadrao 03/03, amizade 03/0c, guilda 0c/04 -> Sim / Nao
+func _convite(tipo: String, d: Dictionary):
+	match tipo:
+		"grupo":
+			confirmar(String(d["texto"]), func(): Jogo.grupo_responder(d, true), func(): Jogo.grupo_responder(d, false))
+		"amigo":
+			confirmar(String(d["texto"]), func(): Jogo.amigo_responder(d, true), func(): Jogo.amigo_responder(d, false))
+		"guilda":
+			confirmar(String(d["texto"]), func(): Jogo.guilda_responder(true), func(): Jogo.guilda_responder(false))
+		"dissolver":
+			confirmar("Dissolver a guilda? Isto não pode ser desfeito.", func(): Jogo.guilda_dissolver())
 
 func perguntar_qtd(texto: String, maximo: int, preco: int, ok: Callable):
 	abrir("qtd", {"texto": texto, "max": maximo, "preco": preco, "ini": maximo if preco == 0 else 1, "ok": ok})
@@ -438,6 +467,22 @@ func abrir(nome: String, dados := {}):
 			j = JanelaArmazem.new()
 		"artesanato":
 			j = JanelaArtesanato.new()
+		"comunidade":
+			j = JanelaComunidade.new()
+		"amigos":
+			j = JanelaAmigos.new()
+		"guilda":
+			j = JanelaGuilda.new()
+		"aluno":
+			j = JanelaAluno.new()
+		"procurar":
+			j = JanelaProcurar.new()
+		"bloqueados":
+			j = JanelaBloqueados.new()
+		"texto":
+			j = JanelaTexto.new()
+		"pessoa":
+			j = JanelaPessoa.new()
 		"item":
 			j = JanelaItem.new()
 		"qtd":
@@ -2063,7 +2108,11 @@ class JanelaConfirma extends Janela:
 			dados["ok"].call())
 		h.add_child(ok)
 		var nao := botao("Nao", 120)
-		nao.pressed.connect(func(): hud.fechar(nome))
+		nao.pressed.connect(func():
+			hud.fechar(nome)
+			var cb: Callable = dados.get("nao", Callable())
+			if cb.is_valid():
+				cb.call())
 		h.add_child(nao)
 
 # ---------------------------------------------------------------- loja do NPC (igual ao PC: Contents_Store GUI 16010)
@@ -2382,6 +2431,22 @@ class JanelaNpc extends Janela:
 						if not hud.Jogo.armazem_tipos.has(1):
 							hud.Jogo.armazem_niveis(eid)
 						_botao(t, _expandir)
+					"Criar uma guilda":
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.pedir_texto("Criar uma guilda", "Nome da guilda (nível 10 ou mais e 50.000 de ouro):", func(v): hud.Jogo.guilda_criar(v)))
+					"Novo nivel de guilda":
+						_botao(t, func():
+							hud.fechar(nome)
+							hud.confirmar("Subir o nível da guilda? (só o mestre)", func(): hud.Jogo.guilda_subir()))
+					"Pontos da guilda":
+						_botao(t, func():
+							hud.fechar(nome)
+							var n: int = hud.Jogo.contar_item(90011)
+							if n <= 0:
+								hud.mundo.aviso_rapido("Você não tem Concentrado de fletta para doar.")
+							else:
+								hud.perguntar_qtd("Doar Concentrado de fletta à guilda:", n, 0, func(q): hud.Jogo.guilda_doar(q)))
 					"Abrir":
 						_botao("Abrir (correio)", func():
 							hud.Jogo.cartas_novas = 0
@@ -2636,3 +2701,444 @@ class JanelaArtesanato extends Janela:
 			_faltam = 0
 			_btn.disabled = false
 		_mostrar()
+
+
+# ================================================================ comunidade (PC: CGuiCommunityMenu GUI 10004)
+## Cinco botoes, como no PC: Guilda, Amigos, Aluno, Procurar esquadrao, Bloqueados.
+class JanelaComunidade extends Janela:
+	func _init():
+		titulo = "Comunidade"
+		tam = Vector2(300, 330)
+	func montar():
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 6)
+		v.position = Vector2(20, 4)
+		corpo.add_child(v)
+		for b in [["Guilda", "guilda"], ["Amigos", "amigos"], ["Aluno", "aluno"], ["Procurar esquadrão", "procurar"], ["Bloqueados", "bloqueados"]]:
+			var bt := botao(b[0], 216)
+			bt.custom_minimum_size = Vector2(216, 40)
+			bt.add_theme_font_size_override("font_size", 16)
+			var alvo: String = b[1]
+			bt.pressed.connect(func():
+				hud.fechar(nome)
+				hud.abrir(alvo))
+			v.add_child(bt)
+
+## campo de texto (PC GUI 28073 / 60017)
+class JanelaTexto extends Janela:
+	var e: LineEdit
+	func _init():
+		titulo = "Comunidade"
+		tam = Vector2(420, 230)
+	func montar():
+		titulo = String(dados.get("titulo", titulo))
+		var t := RichTextLabel.new()
+		t.text = String(dados.get("texto", ""))
+		t.size = Vector2(corpo.size.x, 44)
+		t.add_theme_font_size_override("normal_font_size", 15)
+		corpo.add_child(t)
+		e = LineEdit.new()
+		e.position = Vector2(20, 50)
+		e.size = Vector2(corpo.size.x - 40, 40)
+		e.text = String(dados.get("ini", ""))
+		e.max_length = int(dados.get("max", 16))
+		e.add_theme_font_size_override("font_size", 18)
+		e.text_submitted.connect(func(_t): _ok())
+		corpo.add_child(e)
+		var h := HBoxContainer.new()
+		h.position = Vector2(40, corpo.size.y - 44)
+		h.add_theme_constant_override("separation", 12)
+		corpo.add_child(h)
+		var ok := botao("Confirmar", 130)
+		ok.pressed.connect(_ok)
+		h.add_child(ok)
+		var c := botao("Cancelar", 130)
+		c.pressed.connect(func(): hud.fechar(nome))
+		h.add_child(c)
+		e.grab_focus.call_deferred()
+	func _ok():
+		var v := e.text.strip_edges()
+		hud.fechar(nome)
+		if v != "":
+			dados["ok"].call(v)
+
+## menu ao tocar numa pessoa (PC CGuiFriendMenu GUI 28074: nome e ate 4 botoes)
+class JanelaPessoa extends Janela:
+	func _init():
+		titulo = ""
+		tam = Vector2(300, 300)
+	func _ready():
+		tam.y = 84 + 41 * dados.get("opcoes", []).size()
+		super()
+	func montar():
+		titulo = String(dados.get("nome", ""))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 5)
+		v.position = Vector2(18, 0)
+		corpo.add_child(v)
+		for op in dados.get("opcoes", []):
+			var bt := botao(op[0], 220)
+			bt.custom_minimum_size = Vector2(220, 36)
+			bt.add_theme_font_size_override("font_size", 15)
+			var cb: Callable = op[1]
+			bt.pressed.connect(func():
+				hud.fechar(nome)
+				cb.call())
+			v.add_child(bt)
+
+## cabecalho de colunas + linhas que rolam com o dedo (as listas do PC: amigos 28079, guilda, bloqueados 60016)
+class Tabela extends ListaRolavel:
+	var colunas := []          # [[titulo, largura]]
+	func cabecalho(pai: Control, pos: Vector2):
+		var h := HBoxContainer.new()
+		h.position = pos
+		h.add_theme_constant_override("separation", 0)
+		for c in colunas:
+			var l := Label.new()
+			l.text = c[0]
+			l.custom_minimum_size = Vector2(c[1], 26)
+			l.add_theme_font_size_override("font_size", 14)
+			l.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+			h.add_child(l)
+		pai.add_child(h)
+	func fila(valores: Array, cb: Callable, cor := Color(1, 0.95, 0.85)) -> Button:
+		var t := ""
+		var b := linha("", cb, cor, 14)
+		b.text = ""
+		var h := HBoxContainer.new()
+		h.mouse_filter = MOUSE_FILTER_IGNORE
+		h.add_theme_constant_override("separation", 0)
+		h.position = Vector2(4, 4)
+		for i in mini(valores.size(), colunas.size()):
+			var l := Label.new()
+			l.text = str(valores[i])
+			l.clip_text = true
+			l.custom_minimum_size = Vector2(colunas[i][1], 20)
+			l.add_theme_font_size_override("font_size", 14)
+			l.add_theme_color_override("font_color", cor)
+			l.mouse_filter = MOUSE_FILTER_IGNORE
+			h.add_child(l)
+		b.add_child(h)
+		return b
+
+## Amigos (PC CGuiFriend GUI 28079): Nome, Nivel, Classe, Estado, Canal; "Mostrar off-line"; Adicionar amigo, Atualizar.
+class JanelaAmigos extends Janela:
+	var tab: Tabela
+	var off: CheckBox
+	var vazio: Label
+	func _init():
+		titulo = "Lista de amigos"
+		tam = Vector2(620, 440)
+	func montar():
+		tab = Tabela.new()
+		tab.colunas = [["Nome", 190], ["Nível", 70], ["Classe", 150], ["Estado", 90], ["Canal", 60]]
+		tab.cabecalho(corpo, Vector2(6, 0))
+		tab.position = Vector2(0, 28)
+		tab.size = Vector2(corpo.size.x, corpo.size.y - 80)
+		corpo.add_child(tab)
+		vazio = Label.new()
+		vazio.position = Vector2(10, 40)
+		vazio.add_theme_font_size_override("font_size", 15)
+		vazio.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		corpo.add_child(vazio)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, corpo.size.y - 44)
+		h.add_theme_constant_override("separation", 8)
+		corpo.add_child(h)
+		var ad := botao("Adicionar amigo", 170)
+		ad.pressed.connect(func():
+			hud.pedir_texto("Adicionar amigo", "Digite o nome do personagem que você quer adicionar:", func(v): hud.Jogo.amigo_pedir(v)))
+		h.add_child(ad)
+		var at := botao("Atualizar", 120)
+		at.pressed.connect(atualizar)
+		h.add_child(at)
+		off = CheckBox.new()
+		off.text = "Mostrar off-line"
+		off.button_pressed = true
+		off.add_theme_font_size_override("font_size", 14)
+		off.toggled.connect(func(_b): atualizar())
+		h.add_child(off)
+		atualizar()
+	func atualizar():
+		if tab == null:
+			return
+		tab.limpar()
+		var J = hud.Jogo
+		var ids: Array = J.amigos.keys()
+		ids.sort_custom(func(a, b): return int(J.amigos[a]["online"]) > int(J.amigos[b]["online"]) or (J.amigos[a]["online"] == J.amigos[b]["online"] and String(J.amigos[a]["nome"]) < String(J.amigos[b]["nome"])))
+		var n := 0
+		for id in ids:
+			var f: Dictionary = J.amigos[id]
+			if not f["online"] and not off.button_pressed:
+				continue
+			n += 1
+			var fid: int = id
+			var nm: String = f["nome"]
+			tab.fila([nm, f["nivel"], J.nome_classe(int(f["classe"])), "Em linha" if f["online"] else "Off-line", "-"], func(): _menu(fid, nm, f["online"]),
+				Color(0.65, 1, 0.65) if f["online"] else Color(0.65, 0.65, 0.65))
+		vazio.text = "" if n else "A sua lista de amigos está vazia."
+	func _menu(fid: int, nm: String, online: bool):
+		var J = hud.Jogo
+		var ops := []
+		if online:
+			ops.append(["Convidar para o esquadrão", func(): J.grupo_convidar(nm, fid)])
+		ops.append(["Remover da lista", func(): hud.confirmar("Remover %s da lista de amigos?" % nm, func(): J.amigo_remover(fid))])
+		ops.append(["Bloquear", func(): hud.mundo.aviso_rapido(J.bloquear(nm))])
+		hud.abrir("pessoa", {"nome": nm, "opcoes": ops})
+
+## Guilda (PC: CGuiGuildInfo + CGuiGuildMemberList): abas Informacoes e Membros; Convidar, Sair, Aviso, Dissolver.
+class JanelaGuilda extends Janela:
+	var aba := 0
+	var area: Control
+	var abas := []
+	const CARGO := {5: "Mestre do Clan", 4: "Oficial do Clan", 3: "Membro 1", 2: "Membro 2", 1: "Membro 3"}
+	func _init():
+		titulo = "Guilda"
+		tam = Vector2(640, 470)
+	func montar():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		corpo.add_child(h)
+		for i in 2:
+			var b := botao(["Informações", "Membros da guilda"][i], 180)
+			b.toggle_mode = true
+			b.button_pressed = i == aba
+			b.pressed.connect(func():
+				aba = i
+				atualizar())
+			h.add_child(b)
+			abas.append(b)
+		area = Control.new()
+		area.position = Vector2(0, 46)
+		area.size = Vector2(corpo.size.x, corpo.size.y - 46)
+		corpo.add_child(area)
+		atualizar()
+	func _cargo(c: int) -> String:
+		var g: Dictionary = hud.Jogo.guilda
+		var nomes: Array = g.get("cargos", [])
+		var i := c
+		if i >= 0 and i < nomes.size() and String(nomes[i]) != "":
+			return String(nomes[i])
+		return CARGO.get(c, "Membro")
+	func _meu_cargo() -> int:
+		var m = hud.Jogo.guilda_membros.get(hud.Jogo.eid)
+		return int(m["cargo"]) if m else 0
+	func atualizar():
+		if area == null:
+			return
+		for c in area.get_children():
+			c.queue_free()
+		for i in abas.size():
+			abas[i].button_pressed = i == aba
+		var J = hud.Jogo
+		if J.guilda.is_empty():
+			var t := RichTextLabel.new()
+			t.bbcode_enabled = true
+			t.size = area.size
+			t.add_theme_font_size_override("normal_font_size", 16)
+			t.text = "Você não é membro de uma guilda.\n\nPara criar uma guilda, fale com o NPC da guilda na cidade (nível 10 ou mais e 50.000 de ouro). Para entrar em uma, peça um convite ao mestre ou a um oficial."
+			area.add_child(t)
+			return
+		if aba == 0:
+			_info()
+		else:
+			_membros()
+	func _info():
+		var J = hud.Jogo
+		var g: Dictionary = J.guilda
+		var on := 0
+		for m in J.guilda_membros.values():
+			if int(m["mapa"]) != 0:
+				on += 1
+		var t := RichTextLabel.new()
+		t.bbcode_enabled = true
+		t.size = Vector2(area.size.x, area.size.y - 50)
+		t.add_theme_font_size_override("normal_font_size", 16)
+		t.text = "[color=#ffd890]Nome:[/color] %s\n[color=#ffd890]Mestre:[/color] %s\n[color=#ffd890]Nível:[/color] %d\n[color=#ffd890]Pontos da guilda:[/color] %d\n[color=#ffd890]Membros:[/color] %d (%d em linha)\n\n[color=#ffd890]Aviso:[/color]\n%s" % [
+			g["nome"], g["nome_mestre"], int(g["nivel"]), int(g["pontos"]), J.guilda_membros.size(), on, String(g["aviso"]) if String(g["aviso"]) != "" else "-"]
+		area.add_child(t)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, area.size.y - 44)
+		h.add_theme_constant_override("separation", 8)
+		area.add_child(h)
+		var c := _meu_cargo()
+		if c >= 4:
+			var cv := botao("Convidar", 120)
+			cv.pressed.connect(func(): hud.pedir_texto("Convidar para a guilda", "Nome do personagem:", func(v): J.guilda_convidar(v)))
+			h.add_child(cv)
+			var av := botao("Editar aviso", 140)
+			av.pressed.connect(func(): hud.pedir_texto("Aviso da guilda", "Novo aviso da guilda:", func(v): J.guilda_aviso(v), String(g["aviso"]), 250))
+			h.add_child(av)
+		if c == 5:
+			var ds := botao("Dissolver", 120)
+			ds.pressed.connect(func(): J.guilda_dissolver())
+			h.add_child(ds)
+		else:
+			var sa := botao("Sair da guilda", 150)
+			sa.pressed.connect(func(): hud.confirmar("Sair da guilda %s?" % g["nome"], func(): J.guilda_sair()))
+			h.add_child(sa)
+	func _membros():
+		var J = hud.Jogo
+		var tab := Tabela.new()
+		tab.colunas = [["Nome", 180], ["Nível", 60], ["Classe", 150], ["Cargo", 130], ["Estado", 70]]
+		tab.cabecalho(area, Vector2(6, 0))
+		tab.position = Vector2(0, 28)
+		tab.size = Vector2(area.size.x, area.size.y - 28)
+		area.add_child(tab)
+		var ids: Array = J.guilda_membros.keys()
+		ids.sort_custom(func(a, b):
+			var ma: Dictionary = J.guilda_membros[a]
+			var mb: Dictionary = J.guilda_membros[b]
+			if int(ma["cargo"]) != int(mb["cargo"]):
+				return int(ma["cargo"]) > int(mb["cargo"])
+			return String(ma["nome"]) < String(mb["nome"]))
+		var meu := _meu_cargo()
+		for id in ids:
+			var m: Dictionary = J.guilda_membros[id]
+			var on := int(m["mapa"]) != 0
+			var mid: int = id
+			var nm: String = m["nome"]
+			var cg := int(m["cargo"])
+			tab.fila([nm, m["nivel"], J.nome_classe(int(m["classe"])), _cargo(cg), "Em linha" if on else "Off-line"], func(): _menu(mid, nm, cg, on, meu),
+				Color(0.65, 1, 0.65) if on else Color(0.65, 0.65, 0.65))
+	func _menu(mid: int, nm: String, cg: int, on: bool, meu: int):
+		var J = hud.Jogo
+		if mid == J.eid:
+			return
+		var ops := []
+		if on:
+			ops.append(["Convidar para o esquadrão", func(): J.grupo_convidar(nm, mid)])
+			ops.append(["Adicionar amigo", func(): J.amigo_pedir(nm)])
+		if meu == 5:
+			for c in [4, 3, 2, 1]:
+				if c != cg:
+					var cc: int = c
+					ops.append(["Cargo: " + _cargo(c), func(): J.guilda_cargo(mid, cc)])
+		if meu >= 4 and cg < meu:
+			ops.append(["Expulsar", func(): hud.confirmar("Expulsar %s da guilda?" % nm, func(): J.guilda_sair(mid))])
+		if ops.is_empty():
+			return
+		hud.abrir("pessoa", {"nome": nm, "opcoes": ops})
+
+## Aluno (PC CGuiMentor GUI 29490): blocos "Mestre" e "Alunos", botoes "Encontre um mestre"/"Encontre um aluno" e Fechar.
+## O servidor ainda nao tem o sistema de mestre e aluno: a janela mostra as regras do PC e avisa.
+class JanelaAluno extends Janela:
+	func _init():
+		titulo = "Aluno"
+		tam = Vector2(500, 470)
+	func montar():
+		var J = hud.Jogo
+		var t := RichTextLabel.new()
+		t.bbcode_enabled = true
+		t.size = Vector2(corpo.size.x, corpo.size.y - 50)
+		t.add_theme_font_size_override("normal_font_size", 15)
+		t.text = "[color=#ffd890]Mestre[/color]\nNome: -\nNível: -\nClasse: -\n\n[color=#ffd890]Alunos[/color]\nNome: -\nNível: -\nClasse: -\n\n[color=#bbbbbb]O aluno pode ser um personagem até o nível 40. Ao chegar ao nível 50, o treino acaba e mestre e aluno ganham um presente.[/color]"
+		corpo.add_child(t)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, corpo.size.y - 44)
+		h.add_theme_constant_override("separation", 8)
+		corpo.add_child(h)
+		var b := botao("Encontre um mestre" if J.nivel <= 40 else "Encontre um aluno", 200)
+		b.pressed.connect(func(): hud.mundo.aviso_rapido("Mestre e aluno: o servidor ainda não tem este sistema."))
+		h.add_child(b)
+		var f := botao("Fechar", 120)
+		f.pressed.connect(func(): hud.fechar(nome))
+		h.add_child(f)
+
+## Procurar esquadrao (PC CGuiPartySearch GUI 29477): zona, lista (No., Titulo, Lider, Zona, Nivel, Quan.),
+## Na fila / Cadastre-se / Entrada rapida / Participar / Atualizar. O servidor ainda nao tem a lista de esquadroes.
+class JanelaProcurar extends Janela:
+	func _init():
+		titulo = "Procurar esquadrão"
+		tam = Vector2(700, 470)
+	func montar():
+		var tab := Tabela.new()
+		tab.colunas = [["No.", 50], ["Título", 220], ["Líder", 120], ["Zona", 110], ["Nível", 70], ["Quan.", 60]]
+		var z := Label.new()
+		z.text = "Zona: Todas as zonas"
+		z.add_theme_font_size_override("font_size", 15)
+		corpo.add_child(z)
+		var at := botao("Atualizar", 110)
+		at.position = Vector2(corpo.size.x - 110, -4)
+		corpo.add_child(at)
+		tab.cabecalho(corpo, Vector2(6, 36))
+		tab.position = Vector2(0, 64)
+		tab.size = Vector2(corpo.size.x, corpo.size.y - 116)
+		corpo.add_child(tab)
+		var v := Label.new()
+		v.text = "No momento, não há unidades recrutando pessoas."
+		v.position = Vector2(10, 76)
+		v.add_theme_font_size_override("font_size", 15)
+		v.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		corpo.add_child(v)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, corpo.size.y - 44)
+		h.add_theme_constant_override("separation", 8)
+		corpo.add_child(h)
+		var aviso := func(): hud.mundo.aviso_rapido("Procurar esquadrão: o servidor ainda não tem a lista de esquadrões.")
+		at.pressed.connect(aviso)
+		for t in ["Na fila", "Cadastre-se", "Entrada rápida", "Participar"]:
+			var b := botao(t, 140)
+			b.pressed.connect(aviso)
+			h.add_child(b)
+		if not hud.Jogo.grupo.is_empty():
+			var s := botao("Sair do esquadrão", 160)
+			s.pressed.connect(func(): hud.Jogo.grupo_sair())
+			corpo.add_child(s)
+			s.position = Vector2(corpo.size.x - 160, corpo.size.y - 88)
+
+## Bloqueados (PC CGuiBlockList GUI 60016): lista de nomes, Bloquear / Desbloquear (no maximo 30).
+## A conversa e os convites desses nomes nao aparecem.
+class JanelaBloqueados extends Janela:
+	var tab: Tabela
+	var sel := ""
+	var vazio: Label
+	func _init():
+		titulo = "Bloqueados"
+		tam = Vector2(400, 470)
+	func montar():
+		tab = Tabela.new()
+		tab.colunas = [["Nome", 320]]
+		tab.cabecalho(corpo, Vector2(6, 0))
+		tab.position = Vector2(0, 28)
+		tab.size = Vector2(corpo.size.x, corpo.size.y - 80)
+		corpo.add_child(tab)
+		vazio = Label.new()
+		vazio.position = Vector2(10, 40)
+		vazio.add_theme_font_size_override("font_size", 15)
+		vazio.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
+		corpo.add_child(vazio)
+		var h := HBoxContainer.new()
+		h.position = Vector2(0, corpo.size.y - 44)
+		h.add_theme_constant_override("separation", 10)
+		corpo.add_child(h)
+		var bq := botao("Bloquear", 150)
+		bq.pressed.connect(func():
+			hud.pedir_texto("Bloquear", "Digite a conta que você deseja bloquear.", func(v):
+				var r: String = hud.Jogo.bloquear(v)
+				if r != "":
+					hud.mundo.aviso_rapido(r)
+				atualizar()))
+		h.add_child(bq)
+		var db := botao("Desbloquear", 150)
+		db.pressed.connect(func():
+			if sel == "":
+				hud.mundo.aviso_rapido("Selecione a conta que você deseja desbloquear.")
+				return
+			var s0 := sel
+			hud.confirmar("Desbloquear conta %s?" % s0, func():
+				hud.Jogo.desbloquear(s0)
+				sel = ""
+				atualizar()))
+		h.add_child(db)
+		atualizar()
+	func atualizar():
+		if tab == null:
+			return
+		tab.limpar()
+		for n in hud.Jogo.bloqueados:
+			var nn: String = n
+			tab.fila([nn], func():
+				sel = nn
+				atualizar(), Color(0.6, 1, 0.6) if nn == sel else Color(1, 0.95, 0.85))
+		vazio.text = "" if hud.Jogo.bloqueados.size() else "Nenhum nome bloqueado."
