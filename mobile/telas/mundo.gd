@@ -210,7 +210,7 @@ func _interface():
 	joy.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tela.add_child(joy)
 	aviso = Label.new()
-	aviso.position = Vector2(16, 140)
+	aviso.position = Vector2(16, 170)
 	_contorno(aviso, 24)
 	aviso.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
 	aviso.text = "Entrando no mundo..."
@@ -258,7 +258,7 @@ func _interface():
 	hud.Jogo = Jogo
 	hud.mundo = self
 	add_child(hud)
-	hud.sair.pressed.connect(_sair)
+	hud.sair_pedido.connect(_sair)
 
 func _contorno(l: Label, tam: int):
 	l.add_theme_font_size_override("font_size", tam)
@@ -506,8 +506,12 @@ func usar_atalho(k: int):
 	var at: Array = Jogo.atalhos
 	if k >= at.size() or at[k][1] == -1:
 		return
-	aviso.text = "Habilidades e pocoes pelos atalhos: no proximo passo."
-	get_tree().create_timer(2.5).timeout.connect(func(): if aviso.text.begins_with("Habilidades"): aviso.text = "")
+	aviso_rapido("Habilidades e pocoes pelos atalhos: no proximo passo.")
+
+## aviso curto no canto (some sozinho)
+func aviso_rapido(t: String):
+	aviso.text = t
+	get_tree().create_timer(2.5).timeout.connect(func(): if aviso.text == t: aviso.text = "")
 
 # ---------- combate ----------
 func _vivo(id: int) -> bool:
@@ -568,6 +572,8 @@ func _meu_hp():
 
 ## tocou na tela (sem arrastar): o monstro mais perto do dedo, olhando pela camera
 func _tocou(p: Vector2):
+	if hud and hud.aberta():
+		return
 	var melhor := -1
 	var md := 90.0
 	for id in marcas:
@@ -601,10 +607,10 @@ func _apertou_ataque():
 					md = d
 					perto = id
 		if perto < 0:
-			aviso.text = "Nenhum monstro por perto."
-			get_tree().create_timer(2.0).timeout.connect(func(): if aviso.text == "Nenhum monstro por perto.": aviso.text = "")
+			aviso_rapido("Nenhum monstro por perto.")
 			return
-		_mirar(perto)
+		_mirar(perto)                 # 1o toque: so mira o mais perto (o 2o ataca)
+		return
 	_atacando = true
 
 func _alcance() -> float:

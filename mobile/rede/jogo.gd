@@ -202,6 +202,15 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 				var i1 := resto.find(0)
 				var tx := (resto.slice(0, i1) if i1 >= 0 else resto).get_string_from_utf8()
 				chat.emit(Pacote.ler_u32be(d, 4), nm, tx)
+	elif cat == 0x03 and sub == 0x08:
+		# 03/08 grito: +0 custo BE, +4 u16, +6 u8, nome\0, texto\0 (vai para todos do servidor)
+		if d.size() >= 9:
+			var z := d.slice(7)
+			var i0 := z.find(0)
+			if i0 >= 0:
+				var resto := z.slice(i0 + 1)
+				var i1 := resto.find(0)
+				chat.emit(4, z.slice(0, i0).get_string_from_utf8(), (resto.slice(0, i1) if i1 >= 0 else resto).get_string_from_utf8())
 	elif cat == 0x0b and sub == 0x01:
 		# 0b/01 aviso do sistema: +4 u16 BE letras, +7 texto UTF-32LE
 		if d.size() >= 7:
@@ -376,6 +385,15 @@ func falar(canal: int, texto: String) -> void:
 	d.append_array(texto.left(120).to_utf8_buffer())
 	d.append(0)
 	conexao.enviar(0x03, 0x00, d)
+
+## grito (aba Grito): C 03/08 +0 u32 0, +4 u16 0x0019, +6 u8 0, nome\0, texto\0 (custa 50 de ouro no servidor)
+func gritar(texto: String) -> void:
+	var d := PackedByteArray([0, 0, 0, 0, 0x00, 0x19, 0])
+	d.append_array(nome.to_utf8_buffer())
+	d.append(0)
+	d.append_array(texto.left(120).to_utf8_buffer())
+	d.append(0)
+	conexao.enviar(0x03, 0x08, d)
 
 ## 04/00: a cena esta pronta (mesmo do PC: +0 0, +1 eid BE, +5 x y z, +17 angulo, +21 0)
 func cena_pronta() -> void:
