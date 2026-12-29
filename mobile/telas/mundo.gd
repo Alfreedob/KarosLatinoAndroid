@@ -49,6 +49,10 @@ const PROCURA := 220.0          # Atacar sem alvo: pega o monstro vivo mais pert
 const GOLPE_BASE := {1: 631, 2: 651, 3: 641, 5: 526, 6: 526, 9: 688, 10: 611, 11: 550, 18: 561}
 const SEM_ARMA := 521
 var _armas := {}
+# duas poses, igual ao PC: arma guardada (parado/correr/andar normais) e modo de combate (arma na mao).
+# Golpe -> entra no combate (anima de tirar a arma); 15 s sem golpe e parado -> guarda a arma (AMo.exe: tempo de
+# 15,0 s no campo +0x7f4 do personagem, 0x1edebd). Poses por tipo de arma (0x1d9a85), tirar/guardar (0x1dde6c).
+const COMBATE_TEMPO := 15000    # ms
 # modelo de cada classe base (tabela do AMo.exe); 700 nao tem modelo no cliente
 const MODELO := {100: "HAM", 200: "HKF", 300: "RWM", 400: "DDF", 500: "HHF", 600: "SMF", 800: "VGM"}
 var _modelos := {}
@@ -111,8 +115,8 @@ func _personagem(cls: int, texto: String, cor: Color, equip := {}) -> Node3D:
 	_vestir(a, m, equip)
 	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false)
 	if ap:
-		for an in ["parado", "correr", "andar"]:
-			if ap.has_animation(an):
+		for an in ap.get_animation_list():
+			if an in ["parado", "correr", "andar", "pronto"] or (an.begins_with("m_") and int(an.substr(2)) < 700):
 				ap.get_animation(an).loop_mode = Animation.LOOP_LINEAR
 		ap.play("parado")
 	var l := Label3D.new()
@@ -467,19 +471,23 @@ func _atacou(id: int, golpe: int):
 	var e = Jogo.entidades.get(id)
 	if n and e and not n.has_meta("morto"):
 		# outro jogador: o mesmo golpe que o PC dele mandou (AN<n>); monstro: "ataque"
+		if e["tipo"] == 0:
+			n.set_meta("em_combate", true)
+			n.set_meta("combate_ate", Time.get_ticks_msec() + COMBATE_TEMPO)
 		_tocar_uma_vez(n, e, ("golpe_%d" % golpe) if e["tipo"] == 0 else "ataque")
 
-## animacao que nao repete (dano, ataque): enquanto toca, o andar/parado nao troca
-func _tocar_uma_vez(n: Node3D, e: Dictionary, quer: String):
+## animacao que nao repete (dano, ataque): enquanto toca, o andar/parado nao troca. Devolve a duracao (s).
+func _tocar_uma_vez(n: Node3D, e: Dictionary, quer: String) -> float:
 	var a = n.get_node_or_null("modelo")
 	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
 	if ap == null or not ap.has_animation(quer):
-		return
+		return 0.0
 	ap.get_animation(quer).loop_mode = Animation.LOOP_NONE
 	ap.play(quer, 0.1)
 	var ate := Time.get_ticks_msec() + int(ap.get_animation(quer).length * 1000.0)
 	e["trava_anim"] = ate
 	n.set_meta("trava_anim", ate)
+	return ap.get_animation(quer).length
 
 ## morreu: animacao de morte (para no ultimo quadro), some a barra e o nome; o corpo fica ate o 04/03
 func _morrer(id: int, ja_caido := false):
@@ -639,7 +647,15 @@ func _combate() -> Vector2:
 		return dif.normalized()
 	eu.rotation.y = atan2(dif.x, -dif.y)
 	var agora := Time.get_ticks_msec()
+	if not eu.get_meta("em_combate", false):
+		# tira a arma primeiro (o PC faz o mesmo antes do primeiro golpe)
+		eu.set_meta("em_combate", true)
+		eu.set_meta("combate_ate", agora + COMBATE_TEMPO)
+		var t := _tocar_uma_vez(eu, {}, _anim_arma(eu, Jogo.equip))
+		_prox_golpe = maxi(_prox_golpe, agora + int(minf(t, 1.0) * 1000.0))
+		return Vector2.ZERO
 	if agora >= _prox_golpe:
+		eu.set_meta("combate_ate", agora + COMBATE_TEMPO)
 		if agora - _prox_golpe > 1500:
 			_golpe_n = 0                              # parou um tempo: a sequencia recomeca do primeiro golpe
 		var arma := _arma()
@@ -665,12 +681,75 @@ func _combate() -> Vector2:
 				Jogo.golpe_acerto(eid, ap, golpe))
 	return Vector2.ZERO
 
-## [numero base do golpe, segundos entre golpes] da arma na mao (sem arma: soco)
-func _arma() -> Array:
+func _dados_arma(equip: Dictionary):
 	if _armas.is_empty():
 		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/armas.json")) if FileAccess.file_exists("res://dados/armas.json") else null
 		_armas = j if j is Dictionary else {"_": 0}
-	var a = _armas.get(str(Jogo.equip.get(7, 0)))
+	return _armas.get(str(equip.get(7, 0)))
+
+func _tipo_arma(equip: Dictionary) -> int:
+	var a = _dados_arma(equip)
+	return int(a[0]) if a != null else 0
+
+func _tem(n: Node3D, an: String) -> bool:
+	var a = n.get_node_or_null("modelo")
+	var ap: AnimationPlayer = a.find_child("AnimationPlayer", true, false) if a else null
+	return ap != null and ap.has_animation(an)
+
+func _primeira(n: Node3D, nomes: Array, senao: String) -> String:
+	for x in nomes:
+		if _tem(n, x):
+			return x
+	return senao
+
+## tirar/guardar a arma (o PC usa a mesma animacao nos dois sentidos)
+func _anim_arma(n: Node3D, equip: Dictionary) -> String:
+	var k := _tipo_arma(equip)
+	var quer: int = 706 if k in [5, 6] else (713 if k == 10 else 709)
+	return _primeira(n, ["m_%d" % quer, "m_709", "m_706", "m_707", "m_713", "m_714"], "")
+
+## parado / correndo / andando, com a arma guardada ou na mao (regras do PC)
+func _poses(n: Node3D, equip: Dictionary, anda: bool, corre: bool):
+	var agora := Time.get_ticks_msec()
+	if agora < int(n.get_meta("trava_anim", 0)):
+		return
+	var comb: bool = n.get_meta("em_combate", false)
+	if comb and agora >= int(n.get_meta("combate_ate", 0)) and not anda:
+		# 15 s sem golpe e parado: guarda a arma
+		n.set_meta("em_combate", false)
+		var g := _anim_arma(n, equip)
+		if g != "":
+			_tocar_uma_vez(n, {}, g)
+			return
+		comb = false
+	var nome: String
+	if not comb:
+		nome = ("correr" if corre else "andar") if anda else "parado"
+	else:
+		var k := _tipo_arma(equip)
+		var p: Array      # [parado, correr, andar] no modo de combate
+		if k in [1, 2]:
+			p = [[12, 13, 14, 16], "correr", "andar"]
+		elif k in [3, 5, 6, 11, 18]:
+			p = [[12, 13, 14, 16], "m_221", "m_225"]
+		elif k == 9:
+			p = [[16, 12, 13], "m_321", "m_325"]
+		elif k == 10:
+			p = [[14, 12, 13], "m_261", "m_265"]
+		else:
+			p = [[6], "correr", "andar"]
+		if anda:
+			nome = _primeira(n, [p[1] if corre else p[2]], "correr" if corre else "andar")
+		else:
+			var lst := []
+			for x in p[0]:
+				lst.append("m_%d" % x)
+			nome = _primeira(n, lst, "pronto" if _tem(n, "pronto") else "parado")
+	_animar(n, nome)
+
+## [numero base do golpe, segundos entre golpes] da arma na mao (sem arma: soco)
+func _arma() -> Array:
+	var a = _dados_arma(Jogo.equip)
 	if a == null:
 		return [SEM_ARMA, INTERVALO_GOLPE]
 	var demora: float = float(a[1]) if float(a[1]) > 0 else 55.0
@@ -759,7 +838,7 @@ func _mover_outros(d: float):
 			if not n.has_meta("morto") and Time.get_ticks_msec() >= int(e.get("trava_anim", 0)):
 				_animar(n, ("andar" if e["modo"] == 0 else "correr") if anda else "parado")
 		else:
-			_animar(n, ("andar" if e["modo"] == 0 else "correr") if anda else "parado")
+			_poses(n, e.get("equip", {}), anda, e["modo"] != 0)
 
 # ---------- meu movimento ----------
 func _process(d: float):
@@ -808,7 +887,7 @@ func _process(d: float):
 			p = Vector3(nx, ny, h)
 			Jogo.pos = p
 			eu.rotation.y = atan2(g.x, g.y)
-		_animar(eu, "correr")
+		_poses(eu, Jogo.equip, true, true)
 		_envio -= d
 		if not _andando or _envio <= 0.0 or dir.angle_to(_dir_env) > 0.25 or dir.angle_to(_dir_env) < -0.25:
 			_andando = true
@@ -818,9 +897,9 @@ func _process(d: float):
 	elif _andando:
 		_andando = false
 		Jogo.andar(p, p, 2)
-		_animar(eu, "parado")
-	elif Time.get_ticks_msec() >= int(eu.get_meta("trava_anim", 0)) and not _morto():
-		_animar(eu, "pronto" if _atacando else "parado")
+		_poses(eu, Jogo.equip, false, false)
+	elif not _morto():
+		_poses(eu, Jogo.equip, false, false)
 	if _btn_ataque.aceso != _atacando:
 		_btn_ataque.aceso = _atacando
 		_btn_ataque.queue_redraw()
