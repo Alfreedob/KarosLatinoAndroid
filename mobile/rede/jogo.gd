@@ -111,6 +111,12 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			_mudar_mapa(Pacote.ler_u32be(d, 4))
 	elif cat == 0x04 and sub == 0x02:
 		_aparecer(d)
+	elif cat == 0x08 and sub == 0x01:
+		# 08/01 (gage do heroi): +25 corrida, +29 passo - o PC usa estes valores para o proprio personagem
+		if d.size() >= 33:
+			var v := d.decode_float(25)
+			if v > 10.0 and v < 2000.0:
+				corrida = v
 	elif cat == 0x04 and sub == 0x01:
 		_mover(d)
 	elif cat == 0x04 and sub == 0x03:
@@ -160,7 +166,14 @@ func _aparecer(d: PackedByteArray) -> void:
 		no_mundo = true
 		minha_posicao.emit()
 		return
-	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0, "classe": 0}
+	var e := {"tipo": tipo, "pos": p, "destino": p, "modo": 2, "nivel": Pacote.ler_u16le(d, 50), "nome": "", "npc": 0, "classe": 0,
+		"corrida": 150.0, "passo": 60.0}
+	var vc := d.decode_float(38)
+	var vp := d.decode_float(42)
+	if vc > 10.0 and vc < 2000.0:
+		e["corrida"] = vc                             # +38 corrida e +42 passo (unidades do jogo por segundo)
+	if vp > 5.0 and vp < 2000.0:
+		e["passo"] = vp
 	if tipo == 0 and d.size() > 254:
 		var n := mini(d[253], d.size() - 254)
 		e["nome"] = d.slice(254, 254 + n).get_string_from_utf8()
@@ -179,6 +192,7 @@ func _mover(d: PackedByteArray) -> void:
 	if not entidades.has(k):
 		return
 	var e: Dictionary = entidades[k]
+	e["novo"] = true                                    # a tela confere se o boneco ficou para tras
 	e["pos"] = _floats(d, 6)
 	e["destino"] = _floats(d, 18)
 	e["modo"] = d[1]

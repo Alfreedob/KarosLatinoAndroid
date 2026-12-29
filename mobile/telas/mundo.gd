@@ -243,7 +243,13 @@ func _mover_outros(d: float):
 			continue
 		var n: Node3D = marcas[id]
 		var alvo := _chao(e["destino"])
-		var vel: float = 15.0 if e["modo"] == 1 else 6.0          # m/s no Godot (150 / 60 unidades do jogo)
+		if e.get("novo", false):
+			e["novo"] = false
+			var de := _chao(e["pos"])                   # o servidor diz onde ele esta agora: se ficou longe, corrige
+			if Vector2(de.x - n.position.x, de.z - n.position.z).length() > 2.5:
+				n.position = de
+		# velocidade do proprio jogador (04/02 +38 corrida, +42 passo), em m/s no Godot
+		var vel: float = (float(e.get("passo", 60.0)) if e["modo"] == 0 else float(e.get("corrida", 150.0))) * 0.1
 		var dif := alvo - n.position
 		dif.y = 0
 		var anda: bool = dif.length() > 0.05 and e["modo"] != 2
@@ -256,7 +262,7 @@ func _mover_outros(d: float):
 		if e["tipo"] == 1:
 			_animar(n, "007_FMV1" if anda else "004_IDL1")
 		else:
-			_animar(n, ("correr" if e["modo"] == 1 else "andar") if anda else "parado")
+			_animar(n, ("andar" if e["modo"] == 0 else "correr") if anda else "parado")
 
 # ---------- meu movimento ----------
 func _process(d: float):
