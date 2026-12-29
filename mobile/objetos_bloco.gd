@@ -38,11 +38,13 @@ func _grupo(mapa: String, modelo: String, lista: Array) -> void:
 	if meshes.is_empty():
 		return
 	var visao := 0.0
+	var esc := 0.0           # maior escala das instancias (arvores usam escala 1..14)
 	for t in lista:
 		visao = maxf(visao, float(t[12]))
+		esc = maxf(esc, Vector3(t[0], t[1], t[2]).length())
 	var tam := 0.0
 	for mesh in meshes:
-		tam = maxf(tam, (mesh as Mesh).get_aabb().size.length())
+		tam = maxf(tam, (mesh as Mesh).get_aabb().size.length() * esc)
 	if tam < 3.0:
 		visao = minf(visao, VISAO_PEQUENO)
 	visao = clampf(visao + tam, 20.0, VISAO_MAX)
