@@ -90,6 +90,10 @@ var bot_ligado := false
 var bot := {}                        # configuracao do Assistente Karos (salva no celular, por personagem)
 var bot_barra := [0, 1]              # 08/0a: restante, maximo (Nivel de sobrevivencia do Assistente de jogo)
 signal bot_mudou
+signal chao_apareceu(g: int)                   # 06/04
+signal chao_sumiu(g: int)                      # 06/03 0x5A, troca de mapa
+var chao := {}                       # numero no chao -> {dono, regra, item, qtd, pos, ate}
+var pegando := -1                    # numero no chao do pedido de pegar que espera resposta
 var habilidades := {}                # 05/05: id -> nivel (as que o personagem tem)
 var pontos_hab := 0                  # 08/01 +87
 var ranque := 0                      # etapa dentro da classe (classChange: 0, 1, 2)
@@ -510,6 +514,36 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 		# 06/03 aviso de item recebido: +4 qtd BE32, +8 item BE32, +12 codigo BE16 (0x5B)
 		if d.size() >= 14 and ((d[12] << 8) | d[13]) == 0x5B:
 			recebeu_item.emit(Pacote.ler_u32be(d, 8), Pacote.ler_u32be(d, 4))
+		elif d.size() >= 14:
+			# 06/03 do chao (ground.py / AMo 0x00652b1d): +0 chave1, +4 numero no chao, +8 item, +12 codigo
+			var k1 := Pacote.ler_u32be(d, 0)
+			var g := Pacote.ler_u32be(d, 4)
+			var cod := (d[12] << 8) | d[13]
+			if k1 == eid:
+				pegando = -1                       # qualquer codigo com o meu eid acaba a espera do pedido
+			match cod:
+				0x5A:                              # peguei (eco) ou sumiu (chave 0xFFFFFFFF)
+					_tirar_chao(g)
+				0x1D6:                             # o animal pegou
+					var it := Pacote.ler_u32be(d, 8)
+					_tirar_chao(g)
+					aviso_sistema.emit("Você adquiriu: %s." % Itens.info(it)["nome"])
+				0x09:
+					_tirar_chao(g)
+					aviso_sistema.emit("Item ausente.")
+				0x0B:
+					aviso_sistema.emit("A mochila está cheia.")
+				0x67:
+					aviso_sistema.emit("Sem direito de pegar o espólio.")
+	elif cat == 0x06 and sub == 0x04 and d.size() >= 181:
+		# 06/04 item no chao: +0 dono, +4 numero, +8 regra (0 pessoal, 1 grupo), +12 s de direito, +16 s ate sumir,
+		# +20 registro 147 B (item +2, qtd +16), +167 x, +171 y, +175 altura (f32 LE), +179 codigo (0x93 = so aviso)
+		if ((d[179] << 8) | d[180]) != 0x93:
+			var g := Pacote.ler_u32be(d, 4)
+			chao[g] = {"dono": Pacote.ler_u32be(d, 0), "regra": Pacote.ler_u32be(d, 8), "item": Pacote.ler_u32le(d, 22),
+				"qtd": Pacote.ler_u32le(d, 36), "pos": Vector3(d.decode_float(167), d.decode_float(171), d.decode_float(175)),
+				"ate": Time.get_ticks_msec() + 1000 * clampi(Pacote.ler_u32be(d, 16) if d[16] < 0x80 else 0, 5, 62)}
+			chao_apareceu.emit(g)
 	elif cat == 0x06 and sub == 0x48:
 		# 06/48 sacola de presentes: pagina, na pagina, total (BE32), registros 16 B LE: uid, 0, item, qtd
 		if d.size() >= 12:
@@ -838,10 +872,33 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	d.append_array(PackedByteArray([0, 0, 0, 0]))
 	conexao.enviar(0x02, 0x04, d)
 
+func _tirar_chao(g: int) -> void:
+	if chao.has(g):
+		chao.erase(g)
+		chao_sumiu.emit(g)
+
+## C 06/03 pegar do chao: eid, numero no chao, item, u16 0x5A (o servidor responde com o eco = peguei)
+func pegar_chao(g: int) -> void:
+	if not chao.has(g):
+		return
+	pegando = g
+	var d := _eid()
+	d.append_array(Pacote.u32be(g))
+	d.append_array(Pacote.u32be(int(chao[g]["item"])))
+	d.append_array(Pacote.u16be(0x5A))
+	conexao.enviar(0x06, 0x03, d)
+
+## pode pegar: e meu, de ninguem, ou ja passou o tempo do direito (o servidor confere de novo)
+func chao_meu(g: int) -> bool:
+	var c = chao.get(g)
+	return c != null and (int(c["dono"]) == eid or int(c["dono"]) < 1 or int(c["dono"]) == 0xFFFFFFFF or int(c["regra"]) == 1)
+
 func _mudar_mapa(m: int) -> void:
 	if m != mapa_id:
 		mapa_id = m
 		entidades.clear()
+		for g in chao.keys():
+			_tirar_chao(g)
 		mapa_mudou.emit(m)
 
 ## vestido: 31 slots de u32 (id do item) a partir de base + 4*slot (04/02 base 68, cartao 02/01 base 128)
@@ -1535,7 +1592,7 @@ func bot_ligar(on: bool) -> void:
 	conexao.enviar(0x08, 0x09, d)
 
 const BOT_PADRAO := {"hp_on": true, "hp_pct": 50, "hp_item": 0, "mp_on": true, "mp_pct": 30, "mp_item": 0,
-	"todos": true, "nomes": [], "raio": 800, "ataque_on": true, "ataque": [0, 0, 0, 0, 0, 0],
+	"todos": true, "nomes": [], "raio": 800, "pegar_ouro": true, "pegar_equip": true, "pegar_mat": true, "pegar_outros": true, "ataque_on": true, "ataque": [0, 0, 0, 0, 0, 0],
 	"buff_on": false, "buff": [0, 0, 0], "buff_seg": 60, "cura_on": false, "cura": 0, "cura_pct": 60,
 	"parar_morte": true, "grupo_seguir": false, "nao_roubar": true}
 

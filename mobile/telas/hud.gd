@@ -3909,7 +3909,7 @@ class JanelaBot extends Janela:
 	var btn: Button
 	func _init():
 		titulo = "Assistente Karos"
-		tam = Vector2(700, 520)
+		tam = Vector2(720, 580)
 	func montar():
 		var h := HBoxContainer.new()
 		h.add_theme_constant_override("separation", 6)
@@ -4098,6 +4098,11 @@ class JanelaBot extends Janela:
 						l.add_theme_font_size_override("font_size", 14)
 						area.add_child(l)
 				_num("Raio de movimento", "raio", Vector2(10, 300), 300, 3000, 100)
+				_titulo("Apanhar", 340)
+				_check("Ouro", "pegar_ouro", Vector2(10, 368))
+				_check("Armas e equipamentos", "pegar_equip", Vector2(110, 368))
+				_check("Materiais de produção", "pegar_mat", Vector2(330, 368))
+				_check("Outros", "pegar_outros", Vector2(550, 368))
 			1:
 				_titulo("Teclas de atalho automáticas (ataque em rodízio)", 0)
 				_check("Usar", "ataque_on", Vector2(10, 28))

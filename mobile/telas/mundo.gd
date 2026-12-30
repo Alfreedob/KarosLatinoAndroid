@@ -157,6 +157,8 @@ func _ready():
 	Jogo.entidade_apareceu.connect(_apareceu)
 	Jogo.entidade_moveu.connect(func(id): pass)
 	Jogo.entidade_sumiu.connect(_sumiu)
+	Jogo.chao_apareceu.connect(_chao_apareceu)
+	Jogo.chao_sumiu.connect(_chao_sumiu)
 	Jogo.entidade_dano.connect(_levou_dano)
 	Jogo.entidade_ataca.connect(_atacou)
 	Jogo.entidade_hp.connect(_hp_certo)
@@ -698,6 +700,22 @@ func _tocou(p: Vector2):
 		if d < md:
 			md = d
 			melhor = id
+	# item no chao perto do dedo: vai ate ele e pega (como clicar no item no PC)
+	var gt := -1
+	var mdg := 70.0
+	for g in chao_nos:
+		var w: Vector3 = chao_nos[g].global_position + Vector3(0, 0.2, 0)
+		if cam.is_position_behind(w):
+			continue
+		var dg := cam.unproject_position(w).distance_to(p)
+		if dg < mdg:
+			mdg = dg
+			gt = g
+	if gt >= 0 and (melhor < 0 or mdg < md * 0.8):
+		_ir_chao = gt
+		_atacando = false
+		_ir_npc = -1
+		return
 	# NPC de cidade (sem combate): vai ate ele e abre a conversa
 	var npc_t := -1
 	var mdn := 90.0
@@ -770,6 +788,8 @@ func _andar_npc() -> Vector2:
 	return Vector2.ZERO
 
 func _combate() -> Vector2:
+	if _ir_chao >= 0:
+		return _andar_chao()
 	if _ir_npc >= 0:
 		return _andar_npc()
 	if not _atacando:
@@ -987,6 +1007,8 @@ func _mover_outros(d: float):
 # ---------- meu movimento ----------
 func _process(d: float):
 	_mover_outros(d)
+	if Engine.get_process_frames() % 30 == 0:
+		_chao_vencidos()
 	_assistente()
 	if not Jogo.no_mundo or terreno == null:
 		_camera()
@@ -1001,6 +1023,7 @@ func _process(d: float):
 	if v.length() > 0.2:
 		_atacando = false                             # mexeu no joystick: para de atacar
 		_ir_npc = -1
+		_ir_chao = -1
 	var auto := _combate() if v.length() <= 0.2 and not _morto() else Vector2.ZERO
 	if auto == Vector2.ZERO and v.length() <= 0.2 and not _atacando and Jogo.bot_ligado:
 		auto = _dir_origem()
@@ -1166,8 +1189,15 @@ func _assistente():
 		_bot_buff = agora + int(b.get("buff_seg", 60)) * 1000
 	# 4. alvo: o mais perto dentro do raio de movimento (todos os monstros ou so os escolhidos)
 	var raio := float(b.get("raio", 800))
+	_chao_vencidos()
+	if _ir_chao >= 0:
+		return                                     # indo pegar um item
 	if not _vivo(alvo):
 		_atacando = false
+		var gi := _bot_item(b, raio)
+		if gi >= 0:
+			_ir_chao = gi
+			return
 		var nomes: Array = [] if b.get("todos", true) else b.get("nomes", [])
 		if not _mirar_perto(raio, _bot_origem, nomes):
 			# ninguem por perto: volta para o ponto onde ligou
@@ -1196,3 +1226,108 @@ func _dir_origem() -> Vector2:
 		_voltar_origem = false
 		return Vector2.ZERO
 	return dif.normalized()
+
+
+# ---------- itens no chao (06/04 aparece, 06/03 pegar / sumir) ----------
+var chao_nos := {}
+var _ir_chao := -1
+var _pediu_em := 0
+
+func _cor_item(it: int) -> Color:
+	if it == 999999:
+		return Color(1, 0.85, 0.2)
+	var inf: Dictionary = hud.Itens.info(it) if hud else {}
+	match int(inf.get("tipo", 0)):
+		1:
+			return Color(0.45, 0.75, 1)
+		3:
+			return Color(0.55, 1, 0.55)
+	return Color(1, 0.95, 0.85)
+
+func _chao_apareceu(g: int):
+	_chao_sumiu(g)
+	var c: Dictionary = Jogo.chao[g]
+	var n := Node3D.new()
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = Vector3(0.45, 0.32, 0.45)
+	m.mesh = b
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = _cor_item(int(c["item"])).darkened(0.25)
+	mat.emission_enabled = true
+	mat.emission = _cor_item(int(c["item"])) * 0.35
+	m.material_override = mat
+	m.position.y = 0.16
+	m.rotation.y = randf() * TAU
+	n.add_child(m)
+	var l := Label3D.new()
+	var it := int(c["item"])
+	var nm: String = ("%s de ouro" % hud.JanelaInventario._milhar(int(c["qtd"]))) if it == 999999 else String(hud.Itens.info(it)["nome"]) + ((" x%d" % int(c["qtd"])) if int(c["qtd"]) > 1 else "")
+	l.text = nm
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.pixel_size = 0.01
+	l.font_size = 30
+	l.outline_size = 8
+	l.modulate = _cor_item(it) if Jogo.chao_meu(g) else Color(0.6, 0.6, 0.6)
+	l.position.y = 0.55
+	l.no_depth_test = true
+	n.add_child(l)
+	add_child(n)
+	n.position = _chao(c["pos"])
+	chao_nos[g] = n
+
+func _chao_sumiu(g: int):
+	if chao_nos.has(g):
+		chao_nos[g].queue_free()
+		chao_nos.erase(g)
+	if _ir_chao == g:
+		_ir_chao = -1
+
+## andando ate o item tocado; chegando (40 unidades) manda o pedido uma vez e espera a resposta
+func _andar_chao() -> Vector2:
+	var c = Jogo.chao.get(_ir_chao)
+	if c == null:
+		_ir_chao = -1
+		return Vector2.ZERO
+	var dif := Vector2(c["pos"].x - Jogo.pos.x, c["pos"].y - Jogo.pos.y)
+	if dif.length() > 40.0:
+		return dif.normalized()
+	var agora := Time.get_ticks_msec()
+	if Jogo.pegando != _ir_chao or agora - _pediu_em > 1500:
+		if not Jogo.chao_meu(_ir_chao) and agora < int(c["ate"]) - 30000:
+			aviso_rapido("Sem direito de pegar o espólio.")
+			_ir_chao = -1
+			return Vector2.ZERO
+		_pediu_em = agora
+		Jogo.pegar_chao(_ir_chao)
+		_tocar_uma_vez(eu, {}, _primeira(eu, ["m_17", "pegar"], ""))
+	return Vector2.ZERO
+
+## itens que somem sozinhos (o servidor tira com 0x5A; isto so limpa o que ficou para tras)
+func _chao_vencidos():
+	var agora := Time.get_ticks_msec()
+	for g in Jogo.chao.keys():
+		if agora > int(Jogo.chao[g]["ate"]) + 3000:
+			Jogo._tirar_chao(g)
+
+## o assistente: item do chao que ele deve pegar (opcoes do PC: ouro, armas/equipamentos, materiais, outros)
+func _bot_item(b: Dictionary, raio: float) -> int:
+	var melhor := -1
+	var md := INF
+	for g in Jogo.chao:
+		if not Jogo.chao_meu(g):
+			continue
+		var c: Dictionary = Jogo.chao[g]
+		var it := int(c["item"])
+		var tp := int(hud.Itens.info(it).get("tipo", 0))
+		var quer: bool = b.get("pegar_ouro", true) if it == 999999 else (b.get("pegar_equip", true) if tp == 1 else (b.get("pegar_mat", true) if tp == 3 else b.get("pegar_outros", true)))
+		if not quer:
+			continue
+		var p2 := Vector2(c["pos"].x, c["pos"].y)
+		if _bot_origem != Vector2.INF and p2.distance_to(_bot_origem) > raio:
+			continue
+		var d := p2.distance_to(Vector2(Jogo.pos.x, Jogo.pos.y))
+		if d < md:
+			md = d
+			melhor = g
+	return melhor
