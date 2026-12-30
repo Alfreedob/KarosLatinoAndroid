@@ -516,7 +516,108 @@ func usar_atalho(k: int):
 				return
 		aviso_rapido("Voce nao tem mais este item.")
 		return
-	aviso_rapido("Habilidades pelos atalhos: no proximo passo.")
+	if tipo == 9:
+		var sid := int(at[k][0])
+		match sid:
+			1:                                  # Ataque (acao do PC)
+				_apertou_ataque()
+			3:                                  # Objetivo: mira o monstro mais perto
+				_mirar_perto()
+			_:
+				usar_habilidade(sid)
+
+# ---------- habilidades (como o PC: 05/03 preparar, 05/00 e 05/01 com modo 1 e o id da habilidade) ----------
+const HAB_INIMIGO := [11, 13, 14, 16]   # tipos do skillBase que miram um monstro (golpes, provocacao, auras de dano)
+const HAB_TEMPO := 1100                 # ms que o boneco fica na habilidade antes do proximo golpe
+var _hab_fila := 0                      # habilidade esperando chegar perto do alvo
+var _recarga := {}                      # id -> quando pode usar de novo (ms)
+
+func hab_pronta(sid: int) -> bool:
+	return Time.get_ticks_msec() >= int(_recarga.get(sid, 0))
+
+## custo de MP no nivel aprendido (dados do PC, skillLevel)
+func hab_mp(sid: int) -> int:
+	var h: Array = hud.Missoes.hab(sid) if hud else []
+	var lv: int = int(Jogo.habilidades.get(sid, 1))
+	if h.size() > 9 and lv >= 1 and lv <= h[9].size():
+		return int(h[9][lv - 1])
+	return 0
+
+## devolve "" se pode usar agora, ou o motivo
+func hab_motivo(sid: int) -> String:
+	if _morto():
+		return "Voce morreu."
+	if not Jogo.habilidades.has(sid):
+		return "Voce ainda nao aprendeu esta habilidade."
+	var h: Array = hud.Missoes.hab(sid)
+	if h.size() > 4 and int(h[4]) == 0:
+		return "Habilidade passiva: ja esta valendo."
+	if not hab_pronta(sid):
+		return "Aguarde a recarga."
+	if Jogo.mp < hab_mp(sid):
+		return "MP insuficiente."
+	return ""
+
+func usar_habilidade(sid: int, silencio := false) -> bool:
+	var r := hab_motivo(sid)
+	if r != "":
+		if not silencio:
+			aviso_rapido(r)
+		return false
+	var h: Array = hud.Missoes.hab(sid)
+	if int(h[4]) in HAB_INIMIGO:
+		if not _vivo(alvo):
+			_mirar_perto()
+			if not _vivo(alvo):
+				if not silencio:
+					aviso_rapido("Nenhum monstro por perto.")
+				return false
+		_hab_fila = sid                      # _combate solta quando estiver perto
+		_atacando = true
+		return true
+	_soltar_hab(sid, Jogo.eid, Jogo.pos, 0)  # em si mesmo (bufos, cura, auras)
+	return true
+
+func _soltar_hab(sid: int, eid_alvo: int, ap: Vector3, alvo_tipo: int):
+	var agora := Time.get_ticks_msec()
+	_recarga[sid] = agora + 1500
+	_prox_golpe = agora + HAB_TEMPO
+	Jogo.habilidade_preparar(sid, eid_alvo, ap, alvo_tipo)
+	Jogo.golpe_inicio(eid_alvo, ap, sid, 1, alvo_tipo)
+	eu.set_meta("em_combate", true)
+	eu.set_meta("combate_ate", agora + COMBATE_TEMPO)
+	var arma := _arma()
+	_tocar_uma_vez(eu, {}, "golpe_%d" % int(arma[0]))
+	get_tree().create_timer(ACERTO).timeout.connect(func():
+		if Jogo.no_mundo:
+			Jogo.golpe_acerto(eid_alvo, ap, sid, 1, alvo_tipo))
+
+func _mirar_perto(raio := PROCURA, centro := Vector2.INF, nomes := []) -> bool:
+	var perto := -1
+	var md := INF
+	var c := Vector2(Jogo.pos.x, Jogo.pos.y) if centro == Vector2.INF else centro
+	for id in marcas:
+		if not _vivo(id):
+			continue
+		if not nomes.is_empty():
+			var n: Node3D = marcas[id]
+			var nm: String = n.get_node("nome").text if n.has_node("nome") else ""
+			var ok := false
+			for x in nomes:
+				if nm.begins_with(String(x)):
+					ok = true
+			if not ok:
+				continue
+		var e: Dictionary = Jogo.entidades[id]
+		var dc := Vector2(e["pos"].x, e["pos"].y).distance_to(c)
+		var d := Vector2(e["pos"].x - Jogo.pos.x, e["pos"].y - Jogo.pos.y).length()
+		if dc <= raio and d < md:
+			md = d
+			perto = id
+	if perto >= 0:
+		_mirar(perto)
+		return true
+	return false
 
 ## aviso curto no canto (some sozinho)
 func aviso_rapido(t: String):
@@ -691,6 +792,12 @@ func _combate() -> Vector2:
 		var t := _tocar_uma_vez(eu, {}, _anim_arma(eu, Jogo.equip))
 		_prox_golpe = maxi(_prox_golpe, agora + int(minf(t, 1.0) * 1000.0))
 		return Vector2.ZERO
+	if _hab_fila != 0 and agora >= _prox_golpe:
+		var sid := _hab_fila
+		_hab_fila = 0
+		if hab_motivo(sid) == "":
+			_soltar_hab(sid, e.get("eid", alvo), ap, 1)
+			return Vector2.ZERO
 	if agora >= _prox_golpe:
 		eu.set_meta("combate_ate", agora + COMBATE_TEMPO)
 		if agora - _prox_golpe > 1500:
@@ -880,6 +987,7 @@ func _mover_outros(d: float):
 # ---------- meu movimento ----------
 func _process(d: float):
 	_mover_outros(d)
+	_assistente()
 	if not Jogo.no_mundo or terreno == null:
 		_camera()
 		return
@@ -894,6 +1002,8 @@ func _process(d: float):
 		_atacando = false                             # mexeu no joystick: para de atacar
 		_ir_npc = -1
 	var auto := _combate() if v.length() <= 0.2 and not _morto() else Vector2.ZERO
+	if auto == Vector2.ZERO and v.length() <= 0.2 and not _atacando and Jogo.bot_ligado:
+		auto = _dir_origem()
 	if v.length() > 0.2 or auto != Vector2.ZERO:
 		var dir: Vector2
 		var g: Vector2
@@ -989,3 +1099,100 @@ func _sair():
 
 func _exit_tree():
 	Jogo.desligar(self)
+
+
+# ---------- Assistente Karos (o bot do PC: a caca roda no cliente; o servidor so liga, desliga e conta a barra) ----------
+var _bot_t := 0
+var _bot_origem := Vector2.INF          # onde o assistente foi ligado (raio de movimento conta daqui)
+var _bot_pocao := 0
+var _bot_buff := 0
+var _bot_rot := 0
+
+func bot_ligar(on: bool):
+	if on and Jogo.bot_barra[0] < 1 and Jogo.bot_barra[1] > 1:
+		aviso_rapido("Assistente Karos: a barra esta vazia. Use a Pocao do Assistente de jogo.")
+	Jogo.bot_ligar(on)
+	Jogo.bot_ligado = on
+	_bot_origem = Vector2(Jogo.pos.x, Jogo.pos.y) if on else Vector2.INF
+	_bot_buff = 0
+	if not on:
+		_atacando = false
+	if hud:
+		hud.bot_estado()
+
+func _usar_pocao(item: int) -> bool:
+	if item == 0:
+		return false
+	for v in Jogo.inventario.values():
+		if int(v["item"]) == item and int(v["c"]) != 0:
+			Jogo.usar_item(int(v["c"]), int(v["s"]), item)
+			return true
+	return false
+
+func _assistente():
+	if not Jogo.bot_ligado or not Jogo.no_mundo or hud == null:
+		return
+	var agora := Time.get_ticks_msec()
+	if agora < _bot_t:
+		return
+	_bot_t = agora + 300
+	var b: Dictionary = Jogo.bot_config()
+	if _morto():
+		if b.get("parar_morte", true):
+			bot_ligar(false)
+			aviso_rapido("Assistente Karos parado: voce morreu.")
+		return
+	if joy.vetor.length() > 0.2:
+		return                                     # o jogador esta andando com o joystick: espera
+	# 1. itens: pocoes de HP e MP no percentual escolhido (1 por segundo, como o PC)
+	if agora >= _bot_pocao:
+		var hp_pct := 100.0 * Jogo.hp / maxf(1.0, Jogo.hp_max)
+		var mp_pct := 100.0 * Jogo.mp / maxf(1.0, Jogo.mp_max)
+		if b.get("hp_on", true) and hp_pct < float(b.get("hp_pct", 50)) and _usar_pocao(int(b.get("hp_item", 0))):
+			_bot_pocao = agora + 1000
+		elif b.get("mp_on", true) and mp_pct < float(b.get("mp_pct", 30)) and _usar_pocao(int(b.get("mp_item", 0))):
+			_bot_pocao = agora + 1000
+	# 2. cura por habilidade
+	if b.get("cura_on", false) and int(b.get("cura", 0)) != 0:
+		if 100.0 * Jogo.hp / maxf(1.0, Jogo.hp_max) < float(b.get("cura_pct", 60)) and agora >= _prox_golpe:
+			if usar_habilidade(int(b["cura"]), true):
+				return
+	# 3. bufos: de novo a cada "Tempo de Aplicacao (segundos)"
+	if b.get("buff_on", false) and agora >= _bot_buff and agora >= _prox_golpe:
+		for sid in b.get("buff", []):
+			if int(sid) != 0 and hab_motivo(int(sid)) == "":
+				usar_habilidade(int(sid), true)
+				return
+		_bot_buff = agora + int(b.get("buff_seg", 60)) * 1000
+	# 4. alvo: o mais perto dentro do raio de movimento (todos os monstros ou so os escolhidos)
+	var raio := float(b.get("raio", 800))
+	if not _vivo(alvo):
+		_atacando = false
+		var nomes: Array = [] if b.get("todos", true) else b.get("nomes", [])
+		if not _mirar_perto(raio, _bot_origem, nomes):
+			# ninguem por perto: volta para o ponto onde ligou
+			if _bot_origem != Vector2.INF and _bot_origem.distance_to(Vector2(Jogo.pos.x, Jogo.pos.y)) > 120:
+				_voltar_origem = true
+			return
+	_voltar_origem = false
+	_atacando = true
+	# 5. habilidades de ataque em rodizio (as que estiverem prontas e com MP)
+	if b.get("ataque_on", true) and _hab_fila == 0 and agora >= _prox_golpe:
+		var lst: Array = b.get("ataque", [])
+		for i in lst.size():
+			var sid := int(lst[(_bot_rot + i) % lst.size()])
+			if sid != 0 and hab_motivo(sid) == "":
+				_hab_fila = sid
+				_bot_rot = (_bot_rot + i + 1) % lst.size()
+				break
+
+var _voltar_origem := false
+## direcao para voltar ao ponto do assistente (usada pelo _process quando nao ha alvo)
+func _dir_origem() -> Vector2:
+	if not _voltar_origem or _bot_origem == Vector2.INF:
+		return Vector2.ZERO
+	var dif := _bot_origem - Vector2(Jogo.pos.x, Jogo.pos.y)
+	if dif.length() < 60:
+		_voltar_origem = false
+		return Vector2.ZERO
+	return dif.normalized()

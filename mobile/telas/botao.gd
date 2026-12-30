@@ -2,6 +2,10 @@ extends Control
 ## Botao redondo de toque (ataque e os que vierem depois). Se existir res://telas/arte/botoes/<nome>.png (a arte do
 ## ANDROID\BOTOES), usa a imagem; senao desenha um circulo com o texto. Apertado: escurece.
 signal apertou
+signal segurou               # so com segurar = true: dedo parado 0,6 s no botao (apertou vem ao soltar)
+var segurar := false
+var _t0 := 0
+var _segurou := false
 var nome := "ataque"
 var texto := "Atacar"
 var cor := Color(0.75, 0.18, 0.12)
@@ -25,17 +29,26 @@ func _input(e):
 		if e.pressed and _dedo < 0 and is_visible_in_tree() and _dentro(e.position):
 			_dedo = e.index
 			get_viewport().set_input_as_handled()
-			apertou.emit()
+			_t0 = Time.get_ticks_msec()
+			_segurou = false
+			if not segurar:
+				apertou.emit()
 			queue_redraw()
 		elif not e.pressed and e.index == _dedo:
 			_dedo = -1
 			get_viewport().set_input_as_handled()
+			if segurar and not _segurou:
+				apertou.emit()
 			queue_redraw()
 	elif e is InputEventScreenDrag and e.index == _dedo:
 		get_viewport().set_input_as_handled()
 
 func _process(_d):
 	if alerta:
+		queue_redraw()
+	if segurar and _dedo >= 0 and not _segurou and Time.get_ticks_msec() - _t0 > 600:
+		_segurou = true
+		segurou.emit()
 		queue_redraw()
 
 func _dentro(p: Vector2) -> bool:

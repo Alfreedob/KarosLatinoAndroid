@@ -103,11 +103,18 @@ func _ready():
 	auto_btn.nome = "auto_off"
 	auto_btn.nome_on = "auto_on"
 	auto_btn.texto = "AUTO"
+	# Assistente Karos: tocar liga/desliga; segurar (ou o primeiro toque, sem configuracao) abre a configuracao
+	auto_btn.segurar = true
 	auto_btn.apertou.connect(func():
-		auto_btn.aceso = not auto_btn.aceso
-		auto_btn.queue_redraw()
-		mundo.aviso_rapido("AUTO ligado (o assistente de caca ainda vai ser ligado ao jogo)." if auto_btn.aceso else "AUTO desligado."))
+		if not Jogo._cfg.has_section_key("bot", Jogo.nome) and not Jogo.bot_ligado:
+			abrir("bot")
+			mundo.aviso_rapido("Configure o Assistente Karos e toque em Começar. (Segure o AUTO para abrir esta janela.)")
+			return
+		mundo.bot_ligar(not Jogo.bot_ligado)
+		mundo.aviso_rapido("Assistente Karos ligado." if Jogo.bot_ligado else "Assistente Karos desligado."))
+	auto_btn.segurou.connect(func(): abrir("bot"))
 	add_child(auto_btn)
+	Jogo.bot_mudou.connect(bot_estado)
 	pk_btn = BOTAO.new()
 	pk_btn.nome = "pk_off"
 	pk_btn.nome_on = "pk_on"
@@ -236,6 +243,11 @@ func de_grade(v: Dictionary) -> Dictionary:
 		w["c"] = v["c0"]
 		w["s"] = v["s0"]
 	return w
+
+func bot_estado():
+	auto_btn.aceso = Jogo.bot_ligado
+	auto_btn.queue_redraw()
+	_atualizar_janela("bot")
 
 func confirmar(texto: String, ok: Callable, nao := Callable()):
 	if janelas.has("confirma"):
@@ -504,6 +516,8 @@ func abrir(nome: String, dados := {}):
 			j = JanelaSlots.new()
 		"habilidades":
 			j = JanelaHabilidades.new()
+		"bot":
+			j = JanelaBot.new()
 		"pessoa":
 			j = JanelaPessoa.new()
 		"item":
@@ -3882,3 +3896,246 @@ class ArvoreHab extends Control:
 			var mx: int = int(h[6]) if h.size() > 6 else 1
 			j.hud.texto(self, f, r.position + Vector2(-4, r.size.y + 13), "%d/%d" % [lv, mx], 12,
 				Color(0.6, 1, 0.6) if lv > 0 else Color(0.75, 0.75, 0.75), r.size.x + 8, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+# ================================================================ Assistente Karos (PC: CGuiAutoHunt v2, GUI 50045)
+## Tres abas como no PC: Caca (Uso automatico de itens, Mira automatica, Raio de movimento), Habilidades
+## (Teclas de atalho automaticas = ataque, bufos com Tempo de Aplicacao, cura) e Outros (ao morrer, barra do assistente).
+## Comecar / Parar e Fechar. Salvo no celular por personagem. O botao AUTO liga/desliga; segurar o AUTO abre esta janela.
+class JanelaBot extends Janela:
+	var aba := 0
+	var area: Control
+	var abas := []
+	var btn: Button
+	func _init():
+		titulo = "Assistente Karos"
+		tam = Vector2(700, 520)
+	func montar():
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		corpo.add_child(h)
+		for i in 3:
+			var b := botao(["Caça", "Habilidades", "Outros"][i], 150)
+			b.toggle_mode = true
+			b.pressed.connect(func():
+				aba = i
+				atualizar())
+			h.add_child(b)
+			abas.append(b)
+		area = Control.new()
+		area.position = Vector2(0, 46)
+		area.size = Vector2(corpo.size.x, corpo.size.y - 96)
+		corpo.add_child(area)
+		var hb := HBoxContainer.new()
+		hb.position = Vector2(corpo.size.x - 290, corpo.size.y - 44)
+		hb.add_theme_constant_override("separation", 8)
+		corpo.add_child(hb)
+		btn = botao("Começar", 150)
+		btn.pressed.connect(func():
+			hud.Jogo.bot_salvar()
+			hud.mundo.bot_ligar(not hud.Jogo.bot_ligado)
+			if hud.Jogo.bot_ligado:
+				hud.fechar(nome))
+		hb.add_child(btn)
+		var f := botao("Fechar", 120)
+		f.pressed.connect(func():
+			hud.Jogo.bot_salvar()
+			hud.fechar(nome))
+		hb.add_child(f)
+		atualizar()
+	func fechou():
+		hud.Jogo.bot_salvar()
+	func _b() -> Dictionary:
+		return hud.Jogo.bot_config()
+	func _titulo(t: String, y: float):
+		var l := Label.new()
+		l.text = t
+		l.position = Vector2(4, y)
+		l.add_theme_font_size_override("font_size", 16)
+		l.add_theme_color_override("font_color", Color(1, 0.85, 0.5))
+		area.add_child(l)
+	func _check(t: String, k: String, pos: Vector2) -> CheckBox:
+		var c := CheckBox.new()
+		c.text = t
+		c.position = pos
+		c.button_pressed = bool(_b().get(k, false))
+		c.add_theme_font_size_override("font_size", 15)
+		c.toggled.connect(func(v): _b()[k] = v)
+		area.add_child(c)
+		return c
+	func _num(t: String, k: String, pos: Vector2, mn: int, mx: int, passo: int, suf := ""):
+		var h := HBoxContainer.new()
+		h.position = pos
+		h.add_theme_constant_override("separation", 4)
+		var l := Label.new()
+		l.text = t
+		l.add_theme_font_size_override("font_size", 15)
+		h.add_child(l)
+		var v := Label.new()
+		v.custom_minimum_size = Vector2(64, 0)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.text = "%d%s" % [int(_b().get(k, mn)), suf]
+		v.add_theme_font_size_override("font_size", 16)
+		for d in [-passo, passo]:
+			var b := botao("-" if d < 0 else "+", 40)
+			b.pressed.connect(func():
+				_b()[k] = clampi(int(_b().get(k, mn)) + d, mn, mx)
+				v.text = "%d%s" % [int(_b()[k]), suf])
+			if d < 0:
+				h.add_child(b)
+				h.add_child(v)
+			else:
+				h.add_child(b)
+		area.add_child(h)
+	## botao que mostra o item/habilidade escolhido e abre a lista para trocar
+	func _escolha(k: String, idx: int, pos: Vector2, larg: float, tipo: String) -> Button:
+		var val: int = int(_b()[k][idx]) if idx >= 0 else int(_b().get(k, 0))
+		var b := Button.new()
+		b.position = pos
+		b.custom_minimum_size = Vector2(larg, 44)
+		b.size = Vector2(larg, 44)
+		b.clip_text = true
+		b.expand_icon = true
+		b.add_theme_font_size_override("font_size", 13)
+		if val == 0:
+			b.text = "(escolher)"
+		elif tipo == "item":
+			b.icon = hud.Itens.icone(val)
+			b.text = "%s (%d)" % [hud.Itens.info(val)["nome"], hud.Jogo.contar_item(val)]
+		else:
+			b.icon = hud.Missoes.hab_icone(val)
+			b.text = String(hud.Missoes.hab(val)[0]) if not hud.Missoes.hab(val).is_empty() else str(val)
+		b.pressed.connect(func(): _lista(k, idx, tipo))
+		area.add_child(b)
+		return b
+	func _lista(k: String, idx: int, tipo: String):
+		var ops := [["(nenhum)", func(): _por(k, idx, 0)]]
+		if tipo == "item":
+			var vistos := {}
+			for v in hud.Jogo.inventario.values():
+				var it := int(v["item"])
+				var inf: Dictionary = hud.Itens.info(it)
+				if int(v["c"]) == 0 or vistos.has(it) or int(inf.get("tipo", 0)) == 1 or it == 999999:
+					continue
+				vistos[it] = true
+				ops.append(["%s (%d)" % [inf["nome"], hud.Jogo.contar_item(it)], func(): _por(k, idx, it)])
+		else:
+			for sid in hud.Jogo.habilidades:
+				var h: Array = hud.Missoes.hab(int(sid))
+				if h.size() < 5 or int(h[4]) == 0 or int(sid) < 100:
+					continue
+				var inimigo: bool = int(h[4]) in [11, 13, 14, 16]
+				if (tipo == "ataque") != inimigo:
+					continue
+				if tipo == "cura" and not (int(h[4]) in [21, 28]):
+					continue
+				var ss := int(sid)
+				ops.append([String(h[0]), func(): _por(k, idx, ss)])
+		if ops.size() == 1:
+			ops.append(["Nada disponível para escolher.", func(): pass])
+		hud.abrir("pessoa", {"nome": "Escolher", "opcoes": ops.slice(0, 12)})
+	func _por(k: String, idx: int, v: int):
+		if idx >= 0:
+			_b()[k][idx] = v
+		else:
+			_b()[k] = v
+		atualizar()
+	func atualizar():
+		if area == null:
+			return
+		for c in area.get_children():
+			c.queue_free()
+		for i in abas.size():
+			abas[i].button_pressed = i == aba
+		btn.text = "Parar" if hud.Jogo.bot_ligado else "Começar"
+		var B := _b()
+		match aba:
+			0:
+				_titulo("Uso automático de itens", 0)
+				_check("Saúde abaixo de", "hp_on", Vector2(10, 30))
+				_num("", "hp_pct", Vector2(190, 30), 10, 90, 5, "%")
+				_escolha("hp_item", -1, Vector2(370, 26), 270, "item")
+				_check("MP abaixo de", "mp_on", Vector2(10, 82))
+				_num("", "mp_pct", Vector2(190, 82), 10, 90, 5, "%")
+				_escolha("mp_item", -1, Vector2(370, 78), 270, "item")
+				_titulo("Mira automática", 140)
+				var t := _check("Todos os monstros", "todos", Vector2(10, 170))
+				t.toggled.connect(func(_v): atualizar())
+				if not B.get("todos", true):
+					var nomes := {}
+					for id in hud.mundo.marcas:
+						if hud.mundo._vivo(id):
+							var n: Node3D = hud.mundo.marcas[id]
+							if n.has_node("nome"):
+								nomes[String(n.get_node("nome").text).split("  Nv")[0].split(" Nv")[0]] = true
+					for x in B.get("nomes", []):
+						nomes[x] = true
+					var col := 0
+					var lin := 0
+					for nm in nomes:
+						var c := CheckBox.new()
+						c.text = nm
+						c.position = Vector2(10 + col * 220, 204 + lin * 30)
+						c.button_pressed = B["nomes"].has(nm)
+						c.add_theme_font_size_override("font_size", 14)
+						var nn: String = nm
+						c.toggled.connect(func(v):
+							if v and not B["nomes"].has(nn):
+								B["nomes"].append(nn)
+							elif not v:
+								B["nomes"].erase(nn))
+						area.add_child(c)
+						col += 1
+						if col == 3:
+							col = 0
+							lin += 1
+						if lin > 2:
+							break
+					if nomes.is_empty():
+						var l := Label.new()
+						l.text = "Escolha um monstro: chegue perto dos monstros para eles aparecerem aqui."
+						l.position = Vector2(10, 206)
+						l.add_theme_font_size_override("font_size", 14)
+						area.add_child(l)
+				_num("Raio de movimento", "raio", Vector2(10, 300), 300, 3000, 100)
+			1:
+				_titulo("Teclas de atalho automáticas (ataque em rodízio)", 0)
+				_check("Usar", "ataque_on", Vector2(10, 28))
+				for i in 6:
+					_escolha("ataque", i, Vector2(100 + (i % 3) * 185, 26 + (i / 3) * 50), 180, "ataque")
+				_titulo("Bufos automáticos", 136)
+				_check("Usar", "buff_on", Vector2(10, 164))
+				for i in 3:
+					_escolha("buff", i, Vector2(100 + i * 185, 162), 180, "buff")
+				_num("Tempo de Aplicação (segundos)", "buff_seg", Vector2(10, 214), 10, 600, 10)
+				_titulo("Cura automática", 262)
+				_check("Saúde abaixo de", "cura_on", Vector2(10, 292))
+				_num("", "cura_pct", Vector2(190, 292), 10, 90, 5, "%")
+				_escolha("cura", -1, Vector2(370, 288), 270, "cura")
+			2:
+				_titulo("Outros", 0)
+				_check("Parar o assistente quando morrer", "parar_morte", Vector2(10, 30))
+				_titulo("Nível de sobrevivência do Assistente de jogo", 120)
+				var bb: Array = hud.Jogo.bot_barra
+				var fundo := ColorRect.new()
+				fundo.color = Color(0, 0, 0, 0.6)
+				fundo.position = Vector2(10, 152)
+				fundo.size = Vector2(500, 22)
+				area.add_child(fundo)
+				var bar := ColorRect.new()
+				bar.color = Color(0.3, 0.8, 0.35)
+				bar.position = Vector2(12, 154)
+				bar.size = Vector2(496.0 * clampf(float(bb[0]) / float(maxi(1, int(bb[1]))), 0.0, 1.0), 18)
+				area.add_child(bar)
+				var l := Label.new()
+				l.text = "%d / %d" % [int(bb[0]), int(bb[1])] if int(bb[1]) > 1 else "(o servidor manda a barra ao ligar)"
+				l.position = Vector2(520, 152)
+				l.add_theme_font_size_override("font_size", 14)
+				area.add_child(l)
+				var r := RichTextLabel.new()
+				r.bbcode_enabled = true
+				r.position = Vector2(10, 196)
+				r.size = Vector2(area.size.x - 20, 150)
+				r.add_theme_font_size_override("normal_font_size", 14)
+				r.text = "[color=#bbbbbb]Como no PC: o assistente procura os monstros dentro do raio de movimento a partir de onde foi ligado, usa as poções e as habilidades escolhidas e volta ao ponto quando não há mais monstros. Mexer no joystick pausa o assistente enquanto você anda. A barra gasta com o tempo ligado; use a Poção do Assistente de jogo para encher.\n\nTocar no AUTO liga e desliga. Segurar o AUTO abre esta janela.[/color]"
+				area.add_child(r)

@@ -86,6 +86,10 @@ var armazem_cap := 0
 var fletta := [0, 0, 0]              # 08/01 +51 atual, +55 preciso, +59 pontos
 var conta_pk := 0                    # 08/01 +95
 var moral := 0                       # 08/01 +39 (PK/heroi)
+var bot_ligado := false
+var bot := {}                        # configuracao do Assistente Karos (salva no celular, por personagem)
+var bot_barra := [0, 1]              # 08/0a: restante, maximo (Nivel de sobrevivencia do Assistente de jogo)
+signal bot_mudou
 var habilidades := {}                # 05/05: id -> nivel (as que o personagem tem)
 var pontos_hab := 0                  # 08/01 +87
 var ranque := 0                      # etapa dentro da classe (classChange: 0, 1, 2)
@@ -299,6 +303,14 @@ func _pacote(cat: int, sub: int, d: PackedByteArray) -> void:
 			if modo == 4:
 				aviso_sistema.emit("%s em linha." % nm)
 		amigos_mudaram.emit()
+	elif cat == 0x08 and sub == 0x0a and d.size() >= 12:
+		# 08/0a barra do assistente: eid, restante BE, maximo BE (o PC desliga o assistente com restante < 1)
+		bot_barra = [Pacote.ler_u32be(d, 4), maxi(1, Pacote.ler_u32be(d, 8))]
+		bot_mudou.emit()
+	elif cat == 0x08 and sub == 0x09 and d.size() >= 5:
+		# 08/09 eco do liga/desliga (+4 = 1 ligado)
+		bot_ligado = d[4] == 1
+		bot_mudou.emit()
 	elif cat == 0x05 and sub == 0x05 and d.size() >= 6:
 		# 05/05 lista: eid BE, n BE16, n x id u32 LE, n x nivel u32 LE
 		var n := (d[4] << 8) | d[5]
@@ -812,6 +824,9 @@ func entrar_mundo(e: int, nm: String, nv: int, cls := 0, eq := {}) -> void:
 	guilda = {}
 	guilda_membros.clear()
 	carregar_bloqueados()
+	bot = {}
+	bot_ligado = false
+	habilidades.clear()
 	grupo = []
 	cartas_novas = 0
 	status = {}
@@ -929,10 +944,10 @@ func _dano(d: PackedByteArray) -> void:
 ## 05/00: +0 tipo 0, +1 eid BE, +5 modo 0, +6 numero do golpe BE (= animacao AN<n> do corpo: o PC toca essa), +10 minha posicao, +22 angulo, +26 tipo do alvo (1 monstro),
 ##        +27 id do alvo BE, +31 posicao do alvo, +43 f32, +47 resultado (o servidor devolve 0x0024)
 ## 05/01: o mesmo ate +22, +26 numero de alvos (1), +27 tipo, +28 id BE. O servidor calcula dano, drop e experiencia.
-func _cabeca_golpe(alvo_pos: Vector3, golpe: int) -> PackedByteArray:
+func _cabeca_golpe(alvo_pos: Vector3, golpe: int, modo := 0) -> PackedByteArray:
 	var d := PackedByteArray([0])
 	d.append_array(Pacote.u32be(eid))
-	d.append(0)
+	d.append(modo)
 	d.append_array(Pacote.u32be(golpe))
 	for v in [pos.x, pos.y, pos.z]:
 		d.append_array(_f32(v))
@@ -940,20 +955,39 @@ func _cabeca_golpe(alvo_pos: Vector3, golpe: int) -> PackedByteArray:
 	d.append_array(_f32(angulo))
 	return d
 
-func golpe_inicio(alvo_eid: int, alvo_pos: Vector3, golpe: int) -> void:
-	var d := _cabeca_golpe(alvo_pos, golpe)
-	d.append(1)
+## modo 0 = golpe normal (golpe = numero da animacao); modo 1 = habilidade (golpe = id da habilidade), como o PC.
+## alvo_tipo 1 = monstro, 0 = jogador (habilidade em si mesmo ou num aliado)
+func golpe_inicio(alvo_eid: int, alvo_pos: Vector3, golpe: int, modo := 0, alvo_tipo := 1) -> void:
+	var d := _cabeca_golpe(alvo_pos, golpe, modo)
+	d.append(alvo_tipo)
 	d.append_array(Pacote.u32be(alvo_eid))
 	for v in [alvo_pos.x, alvo_pos.y, alvo_pos.z, 55.0]:
 		d.append_array(_f32(v))
 	d.append_array(PackedByteArray([0, 0]))
 	conexao.enviar(0x05, 0x00, d)
 
-func golpe_acerto(alvo_eid: int, alvo_pos: Vector3, golpe: int) -> void:
-	var d := _cabeca_golpe(alvo_pos, golpe)
-	d.append_array(PackedByteArray([1, 1]))
+func golpe_acerto(alvo_eid: int, alvo_pos: Vector3, golpe: int, modo := 0, alvo_tipo := 1) -> void:
+	var d := _cabeca_golpe(alvo_pos, golpe, modo)
+	d.append_array(PackedByteArray([1, alvo_tipo]))
 	d.append_array(Pacote.u32be(alvo_eid))
 	conexao.enviar(0x05, 0x01, d)
+
+## 05/03 preparar habilidade (CAttackSkillReadyPacket): tipo 0, eid, id, nivel, posicao, angulo, tipo do alvo,
+## eid do alvo, u16 0x24. O servidor devolve (o PC tambem poe 0x24 no proprio pacote).
+func habilidade_preparar(sid: int, alvo_eid: int, alvo_pos: Vector3, alvo_tipo := 1) -> void:
+	var d := PackedByteArray([0])
+	d.append_array(Pacote.u32be(eid))
+	d.append_array(Pacote.u32be(sid))
+	d.append_array(Pacote.u32be(int(habilidades.get(sid, 1))))
+	for v in [pos.x, pos.y, pos.z]:
+		d.append_array(_f32(v))
+	if alvo_eid != eid:
+		angulo = fposmod(atan2(alvo_pos.x - pos.x, alvo_pos.y - pos.y) + PI, TAU)
+	d.append_array(_f32(angulo))
+	d.append(alvo_tipo)
+	d.append_array(Pacote.u32be(alvo_eid))
+	d.append_array(Pacote.u16be(0x24))
+	conexao.enviar(0x05, 0x03, d)
 
 ## bate-papo: 03/00 igual ao PC (o servidor devolve a mensagem para quem falou)
 ## canais: 1 Geral (perto), 2 Grupo, 3 Guilda, 5 Uniao, 6 Coalizao, 7 Comercio
@@ -1491,6 +1525,32 @@ func contar_grau(item: int, g: int) -> int:
 		if int(v["item"]) == item and (g == 0 or Itens.reforco(v.get("rec", PackedByteArray())) == g):
 			n += maxi(1, int(v["qtd"])) if g == 0 else 1
 	return n
+
+## 08/09 Assistente Karos liga/desliga (CCharInfoHelpHuntSetting: eid, flags; +4 = 1 ligado). O PC faz a caca no
+## proprio cliente; o servidor so conta a barra (08/0a) e responde com o eco.
+func bot_ligar(on: bool) -> void:
+	var d := _eid()
+	for i in 8:
+		d.append(1 if on else 0)
+	conexao.enviar(0x08, 0x09, d)
+
+const BOT_PADRAO := {"hp_on": true, "hp_pct": 50, "hp_item": 0, "mp_on": true, "mp_pct": 30, "mp_item": 0,
+	"todos": true, "nomes": [], "raio": 800, "ataque_on": true, "ataque": [0, 0, 0, 0, 0, 0],
+	"buff_on": false, "buff": [0, 0, 0], "buff_seg": 60, "cura_on": false, "cura": 0, "cura_pct": 60,
+	"parar_morte": true, "grupo_seguir": false, "nao_roubar": true}
+
+func bot_config() -> Dictionary:
+	if bot.is_empty():
+		bot = BOT_PADRAO.duplicate(true)
+		var salvo = _cfg.get_value("bot", nome, {})
+		if salvo is Dictionary:
+			for k in salvo:
+				bot[k] = salvo[k]
+	return bot
+
+func bot_salvar() -> void:
+	_cfg.set_value("bot", nome if nome != "" else "_", bot)
+	_cfg.save(ARQ)
 
 ## lista local de bloqueados (como no PC, no maximo 30)
 func bloquear(nm: String) -> String:
