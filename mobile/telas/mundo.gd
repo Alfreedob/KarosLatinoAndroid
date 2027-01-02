@@ -304,7 +304,7 @@ func _mapa(m: int):
 	hud.mapa.carregar(nm)
 	var carregou: bool = nm != "" and terreno.carregar(nm)
 	if not carregou:
-		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto: Berneo e Lupinel." % m
+		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto: Berneo, Lupinel e a Caverna das formigas." % m
 	else:
 		aviso.text = ""
 	# espera a fisica registrar as colisoes dos objetos (piso do castelo, pontes) antes de por o boneco no chao

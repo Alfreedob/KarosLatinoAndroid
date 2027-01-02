@@ -18,6 +18,7 @@ PACOTES = {
         'dados/classes.json', 'dados/armas.json'], 'titulo': 'Codigo do jogo'},
     'berneo': {'pastas': ['mapa/berneo'], 'arquivos': [], 'titulo': 'Mapa de Berneo'},
     'asmara': {'pastas': ['mapa/asmara'], 'arquivos': [], 'titulo': 'Mapa de Lupinel'},
+    'antcave': {'pastas': ['mapa/Antcave'], 'arquivos': [], 'titulo': 'Caverna das formigas'},
     'personagens': {'pastas': ['modelos/personagem', 'modelos/roupa'], 'arquivos': ['dados/roupas.json'],
                     'titulo': 'Personagens e roupas'},
     'npcs': {'pastas': ['modelos/npc'], 'arquivos': ['dados/npcs.json'], 'titulo': 'Monstros e NPCs'},

@@ -108,7 +108,25 @@
 "9351015": "m_cavetop",
 "9419201": "n_moimut_l",
 "9900230": "m_boss_volcano",
-"9900285": "m_boss_volcano"
+"9900285": "m_boss_volcano",
+"1008530": "m_antworker",
+"1008631": "m_antbuilder",
+"1008733": "m_antpawn",
+"1008735": "m_antpawn",
+"1008834": "m_antrook",
+"1008836": "m_antrook",
+"1008937": "m_antworker",
+"1009038": "m_antworker",
+"1009139": "m_antworker",
+"1009240": "m_antlarva",
+"1009343": "m_antnurse",
+"2562101": "m_antbuilder",
+"2563102": "m_antpawn",
+"2564102": "m_antrook",
+"2565101": "m_antworker",
+"2566101": "m_antworker",
+"2567101": "m_antworker",
+"9295001": "n_rockswell"
 },
 "modelos": {
 "m_blurpickbeast": {
@@ -656,6 +674,78 @@
 "parado"
 ],
 "altura": 71.5
+},
+"m_antworker": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 24.5
+},
+"m_antbuilder": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 26.2
+},
+"m_antpawn": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 27.0
+},
+"m_antrook": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 26.4
+},
+"m_antlarva": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 4.5
+},
+"m_antnurse": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 32.3
+},
+"n_rockswell": {
+"anims": [
+"parado"
+],
+"altura": 18.7
 }
 },
 "escala": {
@@ -769,7 +859,25 @@
 "9351016": 1.0,
 "9419201": 1.0,
 "9900230": 1.5,
-"9900285": 1.5
+"9900285": 1.5,
+"1008530": 1.0,
+"1008631": 1.0,
+"1008733": 1.0,
+"1008735": 1.0,
+"1008834": 1.0,
+"1008836": 1.0,
+"1008937": 1.0,
+"1009038": 1.0,
+"1009139": 1.0,
+"1009240": 1.0,
+"1009343": 2.0,
+"2562101": 1.3,
+"2563102": 1.3,
+"2564102": 1.3,
+"2565101": 1.3,
+"2566101": 1.3,
+"2567101": 1.3,
+"9295001": 1.0
 },
 "nomes": {
 "pt": {
@@ -883,7 +991,25 @@
 "9351016": "",
 "9419201": "Cortez",
 "9900230": "Vulcão",
-"9900285": "Neo-vulcão"
+"9900285": "Neo-vulcão",
+"1008530": "Formiga-trabalhador",
+"1008631": "Formiga Construtora",
+"1008733": "Formiga peão",
+"1008735": "Formiga peão",
+"1008834": "Formiga-torre",
+"1008836": "Formiga-torre",
+"1008937": "Formiga nobre",
+"1009038": "Formiga-cavalo",
+"1009139": "Formiga elefante",
+"1009240": "Larva da formiga",
+"1009343": "Formiga rainha",
+"2562101": "Formiga de construção furiosa",
+"2563102": "Formiga furiosa-peão",
+"2564102": "Torre de formiga furiosa",
+"2565101": "Nobre formiga furiosa",
+"2566101": "Formiga-cavalo Enfurecido",
+"2567101": "Formiga-elefante enfurecida",
+"9295001": "Trapaceiro"
 },
 "es": {
 "99001": "Piedra de la memoria",
@@ -996,7 +1122,25 @@
 "9351016": "",
 "9419201": "Cortés",
 "9900230": "Volcáno",
-"9900285": "Neo-volcáno"
+"9900285": "Neo-volcáno",
+"1008530": "Hormiga Obrera",
+"1008631": "Hormiga constructora",
+"1008733": "Hormiga Peón",
+"1008735": "Hormiga Peón",
+"1008834": "Hormiga Atalaya",
+"1008836": "Hormiga Atalaya",
+"1008937": "Hormiga noble",
+"1009038": "Hormiga Guerrera",
+"1009139": "Hormiga Obispal",
+"1009240": "Larva de hormiga",
+"1009343": "Hormiga Sanadora",
+"2562101": "Hormiga Constructora Frenética",
+"2563102": "Hormiga Peón Frenética",
+"2564102": "Hormiga Atalaya Frenética",
+"2565101": "Hormiga Noble Frenética",
+"2566101": "Hormiga Guerrera Frenética",
+"2567101": "Hormiga Obispal Frenética",
+"9295001": "Estafador"
 }
 }
 }

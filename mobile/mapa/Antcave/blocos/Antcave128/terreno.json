@@ -1,0 +1,26 @@
+{
+ "celula": 40.0,
+ "tamanho": 5120.0,
+ "camadas": [
+  {
+   "textura": "res://mapa/Antcave/texturas/ant_floor_001.png",
+   "original": "Antcave\\Map\\ant_floor_001.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/Antcave/texturas/ant_floor_005.png",
+   "original": "Antcave\\Map\\ant_floor_005.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/Antcave/texturas/ant_floor_002.png",
+   "original": "Antcave\\Map\\ant_floor_002.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/Antcave/texturas/ant_floor_003.png",
+   "original": "Antcave\\Map\\ant_floor_003.dds",
+   "repeticao": 8.0
+  }
+ ]
+}

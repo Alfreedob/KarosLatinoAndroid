@@ -1,0 +1,69 @@
+{
+ "mapa": "Antcave",
+ "tamanho_bloco": 5120.0,
+ "blocos": [
+  {
+   "bloco": 0,
+   "coluna": 0,
+   "linha": 0,
+   "altura_min": 0.0,
+   "altura_max": 41.395416259765625
+  },
+  {
+   "bloco": 1,
+   "coluna": 1,
+   "linha": 0,
+   "altura_min": 0.0,
+   "altura_max": 16.433223724365234
+  },
+  {
+   "bloco": 128,
+   "coluna": 0,
+   "linha": 2,
+   "altura_min": 0.0,
+   "altura_max": 5.135967254638672
+  },
+  {
+   "bloco": 129,
+   "coluna": 1,
+   "linha": 2,
+   "altura_min": 0.0,
+   "altura_max": 2.6507275104522705
+  },
+  {
+   "bloco": 130,
+   "coluna": 2,
+   "linha": 2,
+   "altura_min": 0.0,
+   "altura_max": 28.831008911132812
+  },
+  {
+   "bloco": 2,
+   "coluna": 2,
+   "linha": 0,
+   "altura_min": 0.0,
+   "altura_max": 23.01799201965332
+  },
+  {
+   "bloco": 64,
+   "coluna": 0,
+   "linha": 1,
+   "altura_min": 0.0,
+   "altura_max": 23.70707893371582
+  },
+  {
+   "bloco": 65,
+   "coluna": 1,
+   "linha": 1,
+   "altura_min": 0.0,
+   "altura_max": 7.618261337280273
+  },
+  {
+   "bloco": 66,
+   "coluna": 2,
+   "linha": 1,
+   "altura_min": 0.0,
+   "altura_max": 3.4500887393951416
+  }
+ ]
+}
