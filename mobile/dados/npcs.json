@@ -67,7 +67,48 @@
 "44444446": "npc_021_doorguard",
 "90000001": "n_twin_lannister",
 "90000002": "n_robb_stark",
-"90000003": "n_doni_stark"
+"90000003": "n_doni_stark",
+"11003": "symbol_down",
+"11004": "symbol_nomal",
+"1000024": "m_ripperwarrior",
+"1000125": "m_rippersaver",
+"1000227": "m_ripperguard",
+"1001614": "m_smallgray",
+"1001715": "m_midgray",
+"1001716": "m_midgray",
+"1002521": "m_sneekie",
+"1002716": "m_eagle",
+"1002717": "m_eagle",
+"1002826": "m_swordeagle",
+"1003016": "m_goblin",
+"1003118": "m_goblinthief",
+"1003119": "m_goblinthief",
+"1003219": "m_goblinwarrior",
+"1003220": "m_goblinwarrior",
+"1004022": "m_pixkeen",
+"9200011": "n_moimut_l",
+"9200021": "n_erectus",
+"9200031": "npc_alri",
+"9200041": "n_selrin",
+"9200051": "n_rahella_l",
+"9200061": "n_steave_l",
+"9200071": "n_bransell",
+"9200081": "n_bransell",
+"9200091": "n_rahella_l",
+"9200141": "n_selrin",
+"9200151": "n_sullibent_l",
+"9200201": "n_berz",
+"9200202": "npc_021_doorguard",
+"9200211": "n_berz",
+"9200901": "n_eileen_l",
+"9220011": "n_moimut_l",
+"9220021": "n_steave_l",
+"9299002": "npc_trisya_l1",
+"9299004": "npc_trisya_l1",
+"9351015": "m_cavetop",
+"9419201": "n_moimut_l",
+"9900230": "m_boss_volcano",
+"9900285": "m_boss_volcano"
 },
 "modelos": {
 "m_blurpickbeast": {
@@ -399,6 +440,222 @@
 "parado"
 ],
 "altura": 19.6
+},
+"symbol_down": {
+"anims": [
+"parado"
+],
+"altura": 28.7
+},
+"symbol_nomal": {
+"anims": [
+"parado"
+],
+"altura": 149.0
+},
+"m_ripperwarrior": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 22.6
+},
+"m_rippersaver": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 22.6
+},
+"m_ripperguard": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 33.7
+},
+"m_smallgray": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 9.6
+},
+"m_midgray": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 14.1
+},
+"m_sneekie": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 10.9
+},
+"m_eagle": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 21.1
+},
+"m_swordeagle": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 21.1
+},
+"m_goblin": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 11.8
+},
+"m_goblinthief": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 12.4
+},
+"m_goblinwarrior": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 12.4
+},
+"m_pixkeen": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 19.3
+},
+"n_moimut_l": {
+"anims": [
+"parado"
+],
+"altura": 19.0
+},
+"n_erectus": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"npc_alri": {
+"anims": [
+"parado"
+],
+"altura": 20.0
+},
+"n_selrin": {
+"anims": [
+"parado"
+],
+"altura": 16.8
+},
+"n_rahella_l": {
+"anims": [
+"parado"
+],
+"altura": 15.8
+},
+"n_steave_l": {
+"anims": [
+"parado"
+],
+"altura": 18.0
+},
+"n_bransell": {
+"anims": [
+"parado"
+],
+"altura": 21.3
+},
+"n_sullibent_l": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"n_berz": {
+"anims": [
+"parado"
+],
+"altura": 17.5
+},
+"n_eileen_l": {
+"anims": [
+"parado"
+],
+"altura": 14.0
+},
+"npc_trisya_l1": {
+"anims": [
+"parado"
+],
+"altura": 18.7
+},
+"m_cavetop": {
+"anims": [
+"parado"
+],
+"altura": 71.5
 }
 },
 "escala": {
@@ -470,7 +727,49 @@
 "44444446": 1.0,
 "90000001": 1.0,
 "90000002": 1.0,
-"90000003": 1.0
+"90000003": 1.0,
+"11003": 1.0,
+"11004": 1.0,
+"1000024": 1.0,
+"1000125": 1.0,
+"1000227": 1.0,
+"1001614": 1.0,
+"1001715": 1.0,
+"1001716": 1.0,
+"1002521": 1.0,
+"1002716": 1.0,
+"1002717": 1.0,
+"1002826": 1.0,
+"1003016": 1.0,
+"1003118": 1.0,
+"1003119": 1.0,
+"1003219": 1.0,
+"1003220": 1.0,
+"1004022": 1.0,
+"9200011": 1.0,
+"9200021": 1.0,
+"9200031": 1.0,
+"9200041": 1.0,
+"9200051": 1.0,
+"9200061": 1.0,
+"9200071": 1.0,
+"9200081": 1.0,
+"9200091": 1.0,
+"9200141": 1.0,
+"9200151": 1.0,
+"9200201": 1.0,
+"9200202": 1.0,
+"9200211": 1.0,
+"9200901": 1.0,
+"9220011": 1.0,
+"9220021": 1.0,
+"9299002": 1.0,
+"9299004": 1.0,
+"9351015": 1.0,
+"9351016": 1.0,
+"9419201": 1.0,
+"9900230": 1.5,
+"9900285": 1.5
 },
 "nomes": {
 "pt": {

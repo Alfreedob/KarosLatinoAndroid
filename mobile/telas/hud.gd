@@ -1117,7 +1117,7 @@ class Mapa extends Control:
 			draw_arc(c, r, 0, TAU, 64, Color(0.75, 0.6, 0.3), 5 * s)
 		hud.texto(self, f, o + Vector2(50, 46) * K * s, "C%d" % J.canal, int(11 * s), Color(0.95, 0.85, 0.6), 42 * K * s,
 			HORIZONTAL_ALIGNMENT_CENTER)
-		hud.texto(self, f, o + Vector2(100, 46) * K * s, "%s  %d, %d" % [nome_mapa.capitalize(), int(J.pos.x), int(J.pos.y)],
+		hud.texto(self, f, o + Vector2(100, 46) * K * s, "%s  %d, %d" % [String(J.NOMES_MAPA.get(J.mapa_id, nome_mapa.capitalize())), int(J.pos.x), int(J.pos.y)],
 			int(11 * s), Color(1, 0.95, 0.8), 310 * K * s, HORIZONTAL_ALIGNMENT_CENTER)
 		hud.texto(self, f, o + Vector2(0, 534 * K + 10) * s, "%d FPS" % Engine.get_frames_per_second(), int(9 * s),
 			Color(0.8, 0.8, 0.8, 0.8), 464 * K * s, HORIZONTAL_ALIGNMENT_CENTER)

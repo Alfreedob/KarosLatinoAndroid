@@ -1,0 +1,41 @@
+{
+ "celula": 40.0,
+ "tamanho": 5120.0,
+ "camadas": [
+  {
+   "textura": "res://mapa/asmara/texturas/t_soil_grass_003.png",
+   "original": "asmara\\Map\\T_Soil_Grass_003.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/desertbone_side03_02.png",
+   "original": "asmara\\Map\\desertbone_side03_02.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/tile06.png",
+   "original": "asmara\\Map\\tile06.dds",
+   "repeticao": 10.666666984558105
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/tile03_02.png",
+   "original": "asmara\\Map\\tile03_02.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/volcano_002.png",
+   "original": "asmara\\Map\\volcano_002.dds",
+   "repeticao": 5.333333492279053
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/snow_01.png",
+   "original": "asmara\\Map\\Snow_01.dds",
+   "repeticao": 3.200000047683716
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/volcano-1.png",
+   "original": "asmara\\Map\\Volcano-1.dds",
+   "repeticao": 3.200000047683716
+  }
+ ]
+}

@@ -302,18 +302,103 @@ func _mapa(m: int):
 	terreno = preload("res://mapa_terreno.gd").new()
 	add_child(terreno)
 	hud.mapa.carregar(nm)
-	if nm == "" or not terreno.carregar(nm):
-		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto so Berneo." % m
+	var carregou: bool = nm != "" and terreno.carregar(nm)
+	if not carregou:
+		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto: Berneo e Lupinel." % m
 	else:
 		aviso.text = ""
 	# espera a fisica registrar as colisoes dos objetos (piso do castelo, pontes) antes de por o boneco no chao
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	_portais = []
+	if carregou and terreno:
+		_por_portais(m)
 	if Jogo.no_mundo:
 		_posicionar()
 	# cena pronta: o servidor responde com a posicao salva e os monstros por perto (igual ao PC)
 	await get_tree().process_frame
 	Jogo.cena_pronta()
+
+# ---------- portais (mapWarpGate do PC) ----------
+var _portais: Array = []          # [[id, x1, y1, x2, y2, nome, destino]]
+var _portal_dentro := 0           # portal em que o boneco esta (manda 04/06 uma vez ao entrar, igual ao PC)
+var _portal_hora := 0.0
+const PORTAL_RAIO := 120.0        # portal sem retangulo (x2 = y2 = 0): ponto, raio em unidades do jogo
+
+func _por_portais(m: int):
+	_portais = Jogo.portais(m)
+	_portal_dentro = -1               # -1: ainda nao olhou (quem chega ja dentro de um portal nao volta na hora)
+	for pt in _portais:
+		var c := _portal_centro(pt)
+		var h0 = terreno.altura(c.x, c.y)
+		var h = terreno.piso(c.x, c.y, float(h0) if h0 != null else 0.0, 300.0)   # em cima da plataforma do portal, se houver
+		var pos: Vector3 = terreno.para_godot(c.x, c.y, float(h) if h != null else (float(h0) if h0 != null else 0.0))
+		var no := Node3D.new()
+		no.name = "portal_%d" % int(pt[0])
+		terreno.add_child(no)
+		no.position = pos
+		var anel := MeshInstance3D.new()
+		var cil := CylinderMesh.new()
+		var raio := maxf(_portal_meio(pt) * 0.1, 2.0)
+		cil.top_radius = raio
+		cil.bottom_radius = raio
+		cil.height = 0.15
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.45, 0.8, 1.0, 0.35)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.emission_enabled = true
+		mat.emission = Color(0.3, 0.7, 1.0)
+		cil.material = mat
+		anel.mesh = cil
+		anel.position.y = 0.1
+		no.add_child(anel)
+		var l := Label3D.new()
+		l.text = String(pt[5])
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.font_size = 48
+		l.pixel_size = 0.012
+		l.outline_size = 10
+		l.modulate = Color(0.75, 0.9, 1.0)
+		l.position.y = 4.0
+		l.no_depth_test = true
+		no.add_child(l)
+
+func _portal_centro(pt: Array) -> Vector2:
+	var x1 := float(pt[1]); var y1 := float(pt[2]); var x2 := float(pt[3]); var y2 := float(pt[4])
+	if x2 == 0.0 and y2 == 0.0:
+		return Vector2(x1, y1)
+	return Vector2((x1 + x2) * 0.5, (y1 + y2) * 0.5)
+
+func _portal_meio(pt: Array) -> float:
+	var x1 := float(pt[1]); var y1 := float(pt[2]); var x2 := float(pt[3]); var y2 := float(pt[4])
+	if x2 == 0.0 and y2 == 0.0:
+		return PORTAL_RAIO
+	return maxf(absf(x2 - x1), absf(y2 - y1)) * 0.5
+
+func _no_portal(pt: Array, p: Vector3) -> bool:
+	var x1 := float(pt[1]); var y1 := float(pt[2]); var x2 := float(pt[3]); var y2 := float(pt[4])
+	if x2 == 0.0 and y2 == 0.0:
+		return Vector2(p.x, p.y).distance_to(Vector2(x1, y1)) <= PORTAL_RAIO
+	return p.x >= minf(x1, x2) and p.x <= maxf(x1, x2) and p.y >= minf(y1, y2) and p.y <= maxf(y1, y2)
+
+func _ver_portais():
+	if _portais.is_empty() or _morto():
+		return
+	var p := Jogo.pos
+	var achou := 0
+	for pt in _portais:
+		if _no_portal(pt, p):
+			achou = int(pt[0])
+			break
+	if _portal_dentro == -1:
+		_portal_dentro = achou
+		return
+	if achou and achou != _portal_dentro and Time.get_ticks_msec() / 1000.0 - _portal_hora > 2.0:
+		_portal_hora = Time.get_ticks_msec() / 1000.0
+		Jogo.portal(achou)
+		aviso.text = "Entrando: " + String(_portais.filter(func(q): return int(q[0]) == achou)[0][5])
+	_portal_dentro = achou
 
 func _posicionar():
 	if Jogo.equip != _eu_equip:              # o servidor mandou o que esta vestido de verdade
@@ -1013,6 +1098,7 @@ func _process(d: float):
 	if not Jogo.no_mundo or terreno == null:
 		_camera()
 		return
+	_ver_portais()
 	var v: Vector2 = joy.vetor
 	var k := Vector2(Input.get_axis("ui_left", "ui_right"), Input.get_axis("ui_up", "ui_down"))
 	if k.length() > 0.1:

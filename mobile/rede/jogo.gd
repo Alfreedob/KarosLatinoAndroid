@@ -52,7 +52,8 @@ var token := ""
 var canal := 1
 var personagens: Array = []          # [{eid, nome, nivel, classe, ranque}]
 # mundo (Etapa 2)
-const MAPAS := {19003: "berneo"}     # mapas que o celular ja tem convertidos
+const MAPAS := {19003: "berneo", 19002: "asmara"}     # mapas que o celular ja tem convertidos (pasta mapa/<nome>)
+const NOMES_MAPA := {19003: "Berneo", 19002: "Lupinel"}   # nome mostrado (o PC chama a pasta asmara de Lupinel)
 var eid := 0                         # personagem que entrou
 var nome := ""
 var nivel := 1
@@ -1482,6 +1483,22 @@ func teleporte(npc_eid: int, destino: int) -> void:
 	d.append_array(Pacote.u32be(npc_eid))
 	d.append_array(Pacote.u16be(0x123))
 	conexao.enviar(0x04, 0x07, d)
+
+## C 04/06 entrou num portal (como o PC ao entrar no retangulo de mapWarpGate): +0 id do portal BE32, +4 u16 0x123.
+## O servidor devolve o eco e depois 04/04 (troca de mapa) + 04/02 (posicao nova)
+func portal(gid: int) -> void:
+	var d := Pacote.u32be(gid)
+	d.append_array(Pacote.u16be(0x123))
+	conexao.enviar(0x04, 0x06, d)
+
+## portais do mapa (dados/portais.json): [[id, x1, y1, x2, y2, nome, mapa destino], ...] em unidades do jogo
+var _portais := {}
+func portais(m: int) -> Array:
+	if _portais.is_empty() and FileAccess.file_exists("res://dados/portais.json"):
+		var j = JSON.parse_string(FileAccess.get_file_as_string("res://dados/portais.json"))
+		if j is Dictionary:
+			_portais = j
+	return _portais.get(str(m), [])
 
 ## 06/14 troca aleatoria (tipo 9) / fragmentos de flor (tipo 10, variante): eid, NPC, u8 tipo, u32 variante, u16
 func trocar(npc_eid: int, tipo: int, variante := 0) -> void:

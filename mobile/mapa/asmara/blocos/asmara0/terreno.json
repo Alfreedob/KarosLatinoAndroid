@@ -1,0 +1,46 @@
+{
+ "celula": 40.0,
+ "tamanho": 5120.0,
+ "camadas": [
+  {
+   "textura": "res://mapa/asmara/texturas/t_soil_grass_003.png",
+   "original": "asmara\\Map\\T_Soil_Grass_003.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/asmara_05.png",
+   "original": "asmara\\Map\\ASMARA_05.dds",
+   "repeticao": 10.666666984558105
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/t_mud_002.png",
+   "original": "asmara\\Map\\T_Mud_002.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/t_soil_mix_grass_mud_002.png",
+   "original": "asmara\\Map\\T_Soil_Mix_Grass_Mud_002.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/tile06.png",
+   "original": "asmara\\Map\\tile06.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/terraintile_23.png",
+   "original": "asmara\\Map\\TerrainTile_23.dds",
+   "repeticao": 16.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/t_soil_earth_006.png",
+   "original": "asmara\\Map\\T_Soil_Earth_006.dds",
+   "repeticao": 8.0
+  },
+  {
+   "textura": "res://mapa/asmara/texturas/stn_til03_s.png",
+   "original": "asmara\\Map\\STN_Til03_S.dds",
+   "repeticao": 8.0
+  }
+ ]
+}
