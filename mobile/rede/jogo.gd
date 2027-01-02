@@ -52,8 +52,8 @@ var token := ""
 var canal := 1
 var personagens: Array = []          # [{eid, nome, nivel, classe, ranque}]
 # mundo (Etapa 2)
-const MAPAS := {19003: "berneo", 19002: "asmara", 29501: "Antcave"}     # mapas que o celular ja tem convertidos (pasta mapa/<nome>)
-const NOMES_MAPA := {19003: "Berneo", 19002: "Lupinel", 29501: "Caverna das formigas"}   # nome mostrado (o PC chama a pasta asmara de Lupinel)
+const MAPAS := {19003: "berneo", 19002: "asmara", 29501: "Antcave", 19004: "Tempteroon"}     # mapas que o celular ja tem convertidos (pasta mapa/<nome>)
+const NOMES_MAPA := {19003: "Berneo", 19002: "Lupinel", 29501: "Caverna das formigas", 19004: "Tempteron"}   # nome mostrado (o PC chama a pasta asmara de Lupinel)
 var eid := 0                         # personagem que entrou
 var nome := ""
 var nivel := 1

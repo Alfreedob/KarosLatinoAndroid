@@ -1,0 +1,42 @@
+{
+ "berneo": {
+  "cor": [
+   109,
+   143,
+   184
+  ],
+  "inicio": 2000.0,
+  "fim": 3500.0,
+  "fog": "berneo_m20110817_05.fog"
+ },
+ "asmara": {
+  "cor": [
+   115,
+   134,
+   126
+  ],
+  "inicio": 2000.0,
+  "fim": 4800.0,
+  "fog": "Asmara_mFog02.fog"
+ },
+ "Antcave": {
+  "cor": [
+   54,
+   71,
+   97
+  ],
+  "inicio": 50.0,
+  "fim": 1200.0,
+  "fog": "AntCave_Fog.fog"
+ },
+ "Tempteroon": {
+  "cor": [
+   28,
+   31,
+   98
+  ],
+  "inicio": 200.0,
+  "fim": 3500.0,
+  "fog": "Temptetoon_blueFog.fog"
+ }
+}

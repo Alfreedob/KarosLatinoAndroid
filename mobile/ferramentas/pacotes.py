@@ -19,11 +19,12 @@ PACOTES = {
     'berneo': {'pastas': ['mapa/berneo'], 'arquivos': [], 'titulo': 'Mapa de Berneo'},
     'asmara': {'pastas': ['mapa/asmara'], 'arquivos': [], 'titulo': 'Mapa de Lupinel'},
     'antcave': {'pastas': ['mapa/Antcave'], 'arquivos': [], 'titulo': 'Caverna das formigas'},
+    'tempteroon': {'pastas': ['mapa/Tempteroon'], 'arquivos': [], 'titulo': 'Tempteron'},
     'personagens': {'pastas': ['modelos/personagem', 'modelos/roupa'], 'arquivos': ['dados/roupas.json'],
                     'titulo': 'Personagens e roupas'},
     'npcs': {'pastas': ['modelos/npc'], 'arquivos': ['dados/npcs.json'], 'titulo': 'Monstros e NPCs'},
     'itens': {'pastas': ['telas/arte/icones', 'telas/arte/habilidades'], 'arquivos': ['dados/itens.json', 'dados/missoes.json', 'dados/mapa_npcs.json',
-              'dados/npc_funcoes.json', 'dados/lojas.json', 'dados/itens_attr.json', 'dados/artesanato.json', 'dados/npc_extras.json', 'dados/habilidades.json', 'dados/portais.json'], 'titulo': 'Itens, missoes e lojas'},
+              'dados/npc_funcoes.json', 'dados/lojas.json', 'dados/itens_attr.json', 'dados/artesanato.json', 'dados/npc_extras.json', 'dados/habilidades.json', 'dados/portais.json', 'dados/ambiente.json'], 'titulo': 'Itens, missoes e lojas'},
 }
 RECURSO = ('.png', '.glb', '.tscn', '.tres', '.gdshader', '.jpg', '.ogg', '.wav', '.gd')
 VERSAO_APK = None

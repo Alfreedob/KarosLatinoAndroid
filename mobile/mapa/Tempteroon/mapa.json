@@ -1,0 +1,69 @@
+{
+ "mapa": "Tempteroon",
+ "tamanho_bloco": 5120.0,
+ "blocos": [
+  {
+   "bloco": 0,
+   "coluna": 0,
+   "linha": 0,
+   "altura_min": 469.1141052246094,
+   "altura_max": 4057.460205078125
+  },
+  {
+   "bloco": 1,
+   "coluna": 1,
+   "linha": 0,
+   "altura_min": 337.85772705078125,
+   "altura_max": 1928.0462646484375
+  },
+  {
+   "bloco": 128,
+   "coluna": 0,
+   "linha": 2,
+   "altura_min": 323.4284973144531,
+   "altura_max": 2393.072265625
+  },
+  {
+   "bloco": 129,
+   "coluna": 1,
+   "linha": 2,
+   "altura_min": 302.4463806152344,
+   "altura_max": 1482.5750732421875
+  },
+  {
+   "bloco": 130,
+   "coluna": 2,
+   "linha": 2,
+   "altura_min": 290.7220764160156,
+   "altura_max": 1475.393798828125
+  },
+  {
+   "bloco": 2,
+   "coluna": 2,
+   "linha": 0,
+   "altura_min": 274.434814453125,
+   "altura_max": 1551.6474609375
+  },
+  {
+   "bloco": 64,
+   "coluna": 0,
+   "linha": 1,
+   "altura_min": 321.7847595214844,
+   "altura_max": 1607.6478271484375
+  },
+  {
+   "bloco": 65,
+   "coluna": 1,
+   "linha": 1,
+   "altura_min": 293.3739318847656,
+   "altura_max": 1351.7830810546875
+  },
+  {
+   "bloco": 66,
+   "coluna": 2,
+   "linha": 1,
+   "altura_min": 327.0423278808594,
+   "altura_max": 1555.1885986328125
+  }
+ ]
+}

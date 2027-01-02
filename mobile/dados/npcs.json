@@ -45,7 +45,7 @@
 "9300251": "n_kilias",
 "9300261": "n_official",
 "9300271": "n_alri_t",
-"9300281": "o_post_box_02",
+"9300281": "o_post_box_01",
 "9300291": "npc_021_doorguard",
 "9300311": "n_steave_b",
 "9300321": "n_melissa",
@@ -126,7 +126,51 @@
 "2565101": "m_antworker",
 "2566101": "m_antworker",
 "2567101": "m_antworker",
-"9295001": "n_rockswell"
+"9295001": "n_rockswell",
+"1001130": "m_bbrous",
+"1001229": "m_bbrousslave",
+"1001726": "m_whitehound",
+"1002332": "m_darksoldier",
+"1002433": "m_darkarcher",
+"1003335": "m_whiteowlbear",
+"1003430": "m_harpya",
+"1003531": "m_harpyb",
+"1003632": "m_harpyc",
+"1003726": "m_generkaxe_t",
+"1003827": "m_generkaxe_t",
+"1003828": "m_generkaxe_t",
+"1004129": "m_whitebeast",
+"1009536": "m_yeti",
+"1009936": "m_snowfreak",
+"1010134": "m_giger",
+"1022133": "m_darksoldier",
+"1022236": "m_yeti",
+"2047101": "m_darksoldier",
+"2048101": "m_darkarcher",
+"2052101": "m_whiteowlbear",
+"2053101": "m_giger",
+"2054101": "m_snowfreak",
+"2055101": "m_yeti",
+"9400011": "n_greg_t",
+"9400021": "n_warren_t",
+"9400031": "n_anpallen_t",
+"9400041": "n_sharan_t",
+"9400051": "n_daisy_t",
+"9400061": "n_westly_t",
+"9400071": "n_westly_t",
+"9400081": "n_beroa_t",
+"9400091": "n_karls",
+"9400101": "n_greg_t",
+"9400121": "n_sharan_t",
+"9400151": "n_aiden",
+"9400161": "n_aiden",
+"9400901": "n_beroa_t",
+"9420011": "n_warren_t",
+"9420021": "n_daisy_t",
+"9499003": "n_florin_t",
+"9900340": "m_boss_snowqueen",
+"9900385": "m_boss_snowqueen",
+"9990101": "m_wyvern_gold"
 },
 "modelos": {
 "m_blurpickbeast": {
@@ -746,6 +790,248 @@
 "parado"
 ],
 "altura": 18.7
+},
+"m_bbrous": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 28.3
+},
+"m_bbrousslave": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 26.8
+},
+"m_whitehound": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 14.1
+},
+"m_darksoldier": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 19.2
+},
+"m_darkarcher": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 20.2
+},
+"m_whiteowlbear": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 25.8
+},
+"m_harpya": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 33.6
+},
+"m_harpyb": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 33.6
+},
+"m_harpyc": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 35.8
+},
+"m_generkaxe_t": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 17.2
+},
+"m_whitebeast": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 20.4
+},
+"m_yeti": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 115.1
+},
+"m_snowfreak": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 14.8
+},
+"m_giger": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 11.6
+},
+"o_post_box_01": {
+"anims": [
+"parado"
+],
+"altura": 14.3
+},
+"n_greg_t": {
+"anims": [
+"parado"
+],
+"altura": 18.4
+},
+"n_warren_t": {
+"anims": [
+"parado"
+],
+"altura": 18.9
+},
+"n_anpallen_t": {
+"anims": [
+"parado"
+],
+"altura": 18.7
+},
+"n_sharan_t": {
+"anims": [
+"parado"
+],
+"altura": 16.8
+},
+"n_daisy_t": {
+"anims": [
+"parado"
+],
+"altura": 14.1
+},
+"n_westly_t": {
+"anims": [
+"parado"
+],
+"altura": 21.4
+},
+"n_beroa_t": {
+"anims": [
+"parado"
+],
+"altura": 15.8
+},
+"n_karls": {
+"anims": [
+"parado"
+],
+"altura": 20.1
+},
+"n_aiden": {
+"anims": [
+"parado"
+],
+"altura": 19.0
+},
+"n_florin_t": {
+"anims": [
+"parado"
+],
+"altura": 14.0
+},
+"m_boss_snowqueen": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 29.1
+},
+"m_wyvern_gold": {
+"anims": [
+"parado",
+"andar",
+"correr",
+"dano",
+"ataque",
+"morte"
+],
+"altura": 29.2
 }
 },
 "escala": {
@@ -877,7 +1163,51 @@
 "2565101": 1.3,
 "2566101": 1.3,
 "2567101": 1.3,
-"9295001": 1.0
+"9295001": 1.0,
+"1001130": 1.0,
+"1001229": 1.0,
+"1001726": 1.0,
+"1002332": 1.0,
+"1002433": 1.0,
+"1003335": 1.0,
+"1003430": 1.0,
+"1003531": 1.0,
+"1003632": 1.0,
+"1003726": 1.0,
+"1003827": 1.0,
+"1003828": 1.0,
+"1004129": 1.0,
+"1009536": 2.0,
+"1009936": 1.0,
+"1010134": 1.0,
+"1022133": 2.0,
+"1022236": 3.0,
+"2047101": 1.3,
+"2048101": 1.3,
+"2052101": 1.3,
+"2053101": 1.3,
+"2054101": 1.3,
+"2055101": 2.6,
+"9400011": 1.0,
+"9400021": 1.0,
+"9400031": 1.0,
+"9400041": 1.0,
+"9400051": 1.0,
+"9400061": 1.0,
+"9400071": 1.0,
+"9400081": 1.0,
+"9400091": 1.0,
+"9400101": 1.0,
+"9400121": 1.0,
+"9400151": 1.0,
+"9400161": 1.0,
+"9400901": 1.0,
+"9420011": 1.0,
+"9420021": 1.0,
+"9499003": 1.0,
+"9900340": 2.0,
+"9900385": 2.0,
+"9990101": 3.0
 },
 "nomes": {
 "pt": {
@@ -1009,7 +1339,51 @@
 "2565101": "Nobre formiga furiosa",
 "2566101": "Formiga-cavalo Enfurecido",
 "2567101": "Formiga-elefante enfurecida",
-"9295001": "Trapaceiro"
+"9295001": "Trapaceiro",
+"1001130": "Bárbaro",
+"1001229": "Escravo dos bárbaros",
+"1001726": "Cão branco",
+"1002332": "Soldado negro",
+"1002433": "Arqueiro negro",
+"1003335": "Urso coruja branco",
+"1003430": "Harpia A",
+"1003531": "Harpia B",
+"1003632": "Harpia C",
+"1003726": "Generk-cutun",
+"1003827": "Gerk-marreta",
+"1003828": "Gerk-marreta",
+"1004129": "Blurpik",
+"1009536": "Yeti",
+"1009936": "Neves",
+"1010134": "Geiger",
+"1022133": "O Cavaleiro das trevas gigante",
+"1022236": "Yeti Gigante",
+"2047101": "Soldado negro Enfurecido",
+"2048101": "Arqueiro negro Enfurecido",
+"2052101": "Urso coruja branco Enfurecido",
+"2053101": "Geiger furioso",
+"2054101": "Leslie da neve enfurecida",
+"2055101": "Yeti furioso",
+"9400011": "Greg",
+"9400021": "Warren",
+"9400031": "Al Pallen",
+"9400041": "Sharan",
+"9400051": "Daisy",
+"9400061": "Westley",
+"9400071": "Gorden",
+"9400081": "Beroa",
+"9400091": "Carls",
+"9400101": "Varna",
+"9400121": "Penny.",
+"9400151": "Aiden",
+"9400161": "Jayden",
+"9400901": "Guardião da masmorra",
+"9420011": "Peinbaum",
+"9420021": "Elizabeth",
+"9499003": "Florin",
+"9900340": "Rainha da neve",
+"9900385": "A rainha da neve",
+"9990101": "Viverna dourada"
 },
 "es": {
 "99001": "Piedra de la memoria",
@@ -1140,7 +1514,51 @@
 "2565101": "Hormiga Noble Frenética",
 "2566101": "Hormiga Guerrera Frenética",
 "2567101": "Hormiga Obispal Frenética",
-"9295001": "Estafador"
+"9295001": "Estafador",
+"1001130": "Bárbaro",
+"1001229": "Bárbaro Esclavo",
+"1001726": "Sabueso blanco",
+"1002332": "Soldado oscuro",
+"1002433": "Arquero oscuro",
+"1003335": "Oso Búho Blanco",
+"1003430": "Arpía A",
+"1003531": "Arpía B",
+"1003632": "Arpía C",
+"1003726": "Hacha Genk",
+"1003827": "Mazo Genk",
+"1003828": "Mazo Genk",
+"1004129": "Blurpick",
+"1009536": "Yeti",
+"1009936": "Monstruo de la Nieve",
+"1010134": "Gaiger",
+"1022133": "Caballero Oscuro Gigante",
+"1022236": "Yeti Gigante",
+"2047101": "Soldado oscuro Frenético",
+"2048101": "Arquero Oscuro Frenético",
+"2052101": "Oso Búho Blanco Frenético",
+"2053101": "Gaiger Frenético",
+"2054101": "Nieve Frenético",
+"2055101": "Yeti Frenético",
+"9400011": "Greg",
+"9400021": "Warren",
+"9400031": "An-Pallen",
+"9400041": "Sharan",
+"9400051": "Daisy",
+"9400061": "Westley",
+"9400071": "Gorden",
+"9400081": "Beroa",
+"9400091": "Karls",
+"9400101": "Varn",
+"9400121": "Penny",
+"9400151": "Ayden",
+"9400161": "Jayden",
+"9400901": "Guardián de la mazmorra",
+"9420011": "Painbaum",
+"9420021": "Elizabeth",
+"9499003": "Florin",
+"9900340": "Reina de las Nieves",
+"9900385": "Neo-Reina de las Nieves",
+"9990101": "Guiverno de oro"
 }
 }
 }

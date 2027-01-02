@@ -195,6 +195,7 @@ func _ceu():
 	luz.rotation_degrees = Vector3(-55, 35, 0)
 	add_child(luz)
 	var env := WorldEnvironment.new()
+	_env = env
 	env.environment = Environment.new()
 	env.environment.background_mode = Environment.BG_COLOR
 	env.environment.background_color = Color(0.62, 0.76, 0.9)
@@ -204,6 +205,27 @@ func _ceu():
 	env.environment.fog_light_color = Color(0.62, 0.76, 0.9)
 	env.environment.fog_density = 0.004
 	add_child(env)
+
+# neblina de cada mapa igual ao PC (Map\Environ\*.fog do .map: cor, comeco e fim; dados/ambiente.json)
+var _env: WorldEnvironment
+var _ambiente := {}
+func _neblina(nm: String):
+	if _ambiente.is_empty() and FileAccess.file_exists("res://dados/ambiente.json"):
+		var a = JSON.parse_string(FileAccess.get_file_as_string("res://dados/ambiente.json"))
+		if a is Dictionary:
+			_ambiente = a
+	var e: Environment = _env.environment
+	var n = _ambiente.get(nm)
+	if not (n is Dictionary):
+		return
+	var c := Color8(int(n.cor[0]), int(n.cor[1]), int(n.cor[2]))
+	e.background_color = c
+	e.fog_light_color = c
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_depth_begin = float(n.inicio) * 0.1
+	e.fog_depth_end = float(n.fim) * 0.1
+	e.fog_depth_curve = 1.0
+	e.fog_density = 1.0
 
 func _interface():
 	var tela := CanvasLayer.new()
@@ -304,9 +326,10 @@ func _mapa(m: int):
 	hud.mapa.carregar(nm)
 	var carregou: bool = nm != "" and terreno.carregar(nm)
 	if not carregou:
-		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto: Berneo, Lupinel e a Caverna das formigas." % m
+		aviso.text = "O mapa %d ainda nao foi convertido para o celular.\nPor enquanto: Berneo, Lupinel, Caverna das formigas e Tempteron." % m
 	else:
 		aviso.text = ""
+		_neblina(nm)
 	# espera a fisica registrar as colisoes dos objetos (piso do castelo, pontes) antes de por o boneco no chao
 	await get_tree().physics_frame
 	await get_tree().physics_frame
