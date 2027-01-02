@@ -2369,7 +2369,7 @@ class JanelaNpc extends Janela:
 		[61, ["Equipamento composto", "Desmontar o equipamento"]],
 		[60, ["Remover a Pedra da alma", "Caracteristicas do encanto", "Transferencia de car."]],
 		[62, ["Fila para uma masmorra perigosa e aleatoria", "Entrar em um perigoso calabouco aleatorio"]],
-		[57, ["Abrir"]], [13, ["Teleporte"]]]
+		[57, ["Abrir"]], [13, ["Teleporte"]], [19, ["Mineracao"]]]      # 19: Cortez, captura da mina (texto 20719 do PC)
 	const LARG := 300.0
 	var _txt: RichTextLabel
 	var _bts: VBoxContainer
